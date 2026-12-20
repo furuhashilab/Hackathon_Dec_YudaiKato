@@ -10,6 +10,26 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 export const CLASSES = ["ge75", "50to75", "25to50", "lt25", "zero"];
 
+// 色分けの見方：rate＝2070年までの維持率（斜め、メッシュごとに固定）／pop＝選択した年の人口（真上）
+let colorMode = "rate";
+
+// 人口の区切り（全年共通の固定）。0 は「推計上0」として維持率と同じ灰色
+export const POP_BREAKS = [5, 20, 50, 100];
+export const POP_CLASSES = [
+  { key: "pop0", label: "推計上0" },
+  { key: "pop1", label: "5人未満" },
+  { key: "pop2", label: "5〜20人" },
+  { key: "pop3", label: "20〜50人" },
+  { key: "pop4", label: "50〜100人" },
+  { key: "pop5", label: "100人以上" },
+];
+/** 人口 v の区分のキー（凡例の件数用。式の step と同じ区切り） */
+export function popClass(v) {
+  if (v === 0) return "pop0";
+  const i = POP_BREAKS.findIndex((b) => v < b);
+  return `pop${i === -1 ? 5 : i + 1}`;
+}
+
 // 色は「2070年までの維持率」の分類でメッシュごとに固定（年では変えない）
 function classColorExpr() {
   const expr = ["match", ["get", "class"]];
@@ -26,6 +46,14 @@ let currentYears = null;
 let meshFeatures = [];
 
 const POP = ["coalesce", ["feature-state", "pop"], ["get", "PTN_2020"]];
+
+// 選択した年（ドラッグ中は補間した値）の人口による色。feature-state の pop を使うので、年を動かしても式は差し替えない
+function popColorExpr() {
+  const step = ["step", POP, cssVar("--pop-1")];
+  POP_BREAKS.forEach((b, i) => step.push(b, cssVar(`--pop-${i + 2}`)));
+  return ["case", ["<=", POP, 0], cssVar("--class-zero"), step];
+}
+const colorExpr = () => (colorMode === "pop" ? popColorExpr() : classColorExpr());
 function heightExpr() {
   return ["*", POP, HEIGHT_PER_PERSON];
 }
@@ -127,7 +155,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       filter: ["!=", ["get", "top18"], true],
       layout: { visibility: "none" },
       paint: {
-        "fill-extrusion-color": classColorExpr(),
+        "fill-extrusion-color": colorExpr(),
         "fill-extrusion-height": heightExpr(),
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": DIM_OPACITY,
@@ -140,7 +168,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       type: "fill-extrusion",
       source: "mesh",
       paint: {
-        "fill-extrusion-color": classColorExpr(),
+        "fill-extrusion-color": colorExpr(),
         "fill-extrusion-height": heightExpr(),
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": 0.92,
@@ -148,11 +176,13 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       },
     });
   }
+  const shadowVisibility = colorMode === "pop" ? "none" : "visible"; // 真上（人口で色分け）では影と2020年の枠を出さない
   if (!map.getLayer("mesh-shadow")) {
     map.addLayer({
       id: "mesh-shadow",
       type: "fill-extrusion",
       source: "mesh",
+      layout: { visibility: shadowVisibility },
       paint: {
         "fill-extrusion-color": classColorExpr(), // その柱の維持率の色を半透明に
         "fill-extrusion-height": shadowHeightExpr(),
@@ -167,12 +197,28 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       id: "mesh-shadow-cap",
       type: "fill-extrusion",
       source: "mesh-frame",
+      layout: { visibility: shadowVisibility },
       paint: {
         "fill-extrusion-color": cssVar("--shadow-cap"),
         "fill-extrusion-height": shadowHeightExpr(),
         "fill-extrusion-base": capBaseExpr(),
         "fill-extrusion-opacity": 0.9,
         "fill-extrusion-vertical-gradient": false,
+      },
+    });
+  }
+  // 真上のときだけ：「5人未満」（淡い黄色）のメッシュに、凡例の色見本と同じ薄い輪郭。
+  // 真上から見ると柱の上面と地面の輪郭が重なる。feature-state の人口で判定するので年を動かしても式は変えない
+  if (!map.getLayer("mesh-pop-outline")) {
+    map.addLayer({
+      id: "mesh-pop-outline",
+      type: "line",
+      source: "mesh",
+      layout: { visibility: colorMode === "pop" ? "visible" : "none" },
+      paint: {
+        "line-color": cssVar("--swatch-border"),
+        "line-width": 1,
+        "line-opacity": ["case", ["all", [">", POP, 0], ["<", POP, POP_BREAKS[0]]], 1, 0],
       },
     });
   }
@@ -254,6 +300,19 @@ export function setPosition(map, years, pos) {
   currentYears = years;
   currentPos = pos;
   applyPosition(map);
+}
+
+/** 色分けの見方を切り替える（真上／斜めの切り替え時に1回だけ呼ぶ） */
+export function setColorMode(map, mode) {
+  if (mode === colorMode) return;
+  colorMode = mode;
+  for (const id of ["mesh-columns", "mesh-columns-dim"]) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "fill-extrusion-color", colorExpr());
+  }
+  for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", mode === "pop" ? "none" : "visible");
+  }
+  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", mode === "pop" ? "visible" : "none");
 }
 
 /** 「選択した年に推計上0」の点線を、表示中の5年に合わせる */

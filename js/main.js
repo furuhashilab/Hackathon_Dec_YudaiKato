@@ -1,5 +1,5 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, setPosition, setSelected, setTop18, setZeroYear } from "./layers.js";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setTop18, setZeroYear } from "./layers.js";
 import { initYearSlider } from "./controls.js";
 import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js";
 import { renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js";
@@ -14,13 +14,14 @@ const DATA = {
 
 const INITIAL_PITCH = 45;
 const TOP_VIEW_MS = 800; // 真上／斜めの切り替え時間
+const TOP_PITCH = 5; // 傾きがこの角度（度）未満なら「真上」とみなす（少し触っただけで切り替わらないように）
 
 // 比較用：?theme=dark で背景を暗くした版。CSS 変数を読む前（レイヤ追加前）にクラスを付ける
 const THEME = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
 document.documentElement.classList.toggle("theme-dark", THEME === "dark");
 const MOBILE = window.matchMedia("(max-width: 767px)");
 
-const state = { year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
+const state = { viewTop: false, year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
@@ -48,12 +49,35 @@ function renderPanel() {
   renderClusters($("clusterSection"), summary, year);
 }
 
-// 凡例：分類ごとのメッシュ数は summary.json の class_counts
+// 凡例：維持率（斜め）は summary.json の class_counts、人口（真上）は表示中の年の区分ごとのメッシュ数
 function renderLegend() {
   const { class_labels: labels, class_counts: counts } = state.summary;
   $("legendItems").innerHTML = CLASSES.map(
     (c) => `<li><span class="swatch swatch-${c}" aria-hidden="true"></span>${labels[c]}<span class="legend-count">${counts[c]}メッシュ</span></li>`,
   ).join("");
+  renderPopLegend();
+}
+
+function renderPopLegend() {
+  const n = Object.fromEntries(POP_CLASSES.map((c) => [c.key, 0]));
+  for (const f of state.mesh.features) n[popClass(f.properties[`PTN_${state.year}`])]++;
+  $("popLegendItems").innerHTML = POP_CLASSES.map(
+    (c) => `<li><span class="swatch swatch-${c.key}" aria-hidden="true"></span>${c.label}<span class="legend-count">${n[c.key]}メッシュ</span></li>`,
+  ).join("");
+  $("popLegendYear").textContent = `${state.year}年`;
+}
+
+/** 見方（真上＝人口で色分け／斜め＝維持率で色分け）を地図・凡例・ボタンにそろえる */
+function applyViewMode(map, top) {
+  state.viewTop = top;
+  setColorMode(map, top ? "pop" : "rate");
+  document.querySelector(".legend").classList.toggle("is-pop", top);
+  for (const b of document.querySelectorAll("[data-view-toggle]")) {
+    b.innerHTML = top
+      ? '<span class="nowrap">斜めから見る</span><span class="nowrap view-sub">（維持率で色分け）</span>'
+      : '<span class="nowrap">真上から見る</span><span class="nowrap view-sub">（人口で色分け）</span>';
+    b.setAttribute("aria-pressed", String(top));
+  }
 }
 
 const pctText = (to, from) => {
@@ -80,7 +104,7 @@ class ViewToggleControl {
   onAdd() {
     this._el = document.createElement("div");
     this._el.className = "maplibregl-ctrl maplibregl-ctrl-group view-toggle-ctrl";
-    this._el.innerHTML = '<button type="button" class="view-toggle-btn" data-view-toggle aria-pressed="false">真上から見る</button>';
+    this._el.innerHTML = '<button type="button" class="view-toggle-btn" data-view-toggle aria-pressed="false">真上から見る（人口で色分け）</button>';
     return this._el;
   }
   onRemove() {
@@ -88,30 +112,81 @@ class ViewToggleControl {
   }
 }
 
-function initViewToggle(map, bounds) {
-  let tilted = null; // 真上に切り替える前の視点（戻すときに使う）
-  const update = () => {
-    const top = map.getPitch() < 1;
-    for (const b of document.querySelectorAll("[data-view-toggle]")) {
-      b.textContent = top ? "斜めから見る" : "真上から見る";
-      b.setAttribute("aria-pressed", String(top));
-    }
+/**
+ * 真上から見るときの視点。メインの塊に合わせて寄せ（色の付いた部分を大きく）、
+ * そのうえで全メッシュが凡例・下部パネル・右上のボタンに重ならず地図内に収まるまでズームを下げる。
+ * 真上（pitch 0）なので、画面上の位置は Web メルカトルの計算だけで求める（地図を仮に動かさない）。
+ */
+function topCamera(map, mesh) {
+  const box = map.getContainer().getBoundingClientRect();
+  const a = freeArea(map, 16);
+  const ringsOf = (fs) => fs.map((f) => f.geometry.coordinates[0]);
+  const bboxOf = (rings) => {
+    const xs = rings.flat().map((c) => c[0]), ys = rings.flat().map((c) => c[1]);
+    return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
   };
+  const main = mesh.features.filter((f) => !f.properties.isolated);
+  const cam = map.cameraForBounds(bboxOf(ringsOf(main)), {
+    padding: { left: a.left, right: box.width - a.right, top: a.top, bottom: box.height - a.bottom },
+    bearing: 0,
+  });
+  if (!cam) return null;
+  const rel = (el) => {
+    const r = el?.getBoundingClientRect();
+    return r && r.width > 0 ? { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top } : null;
+  };
+  const blocks = [rel(document.querySelector(".legend")), rel(document.querySelector(".controls")), rel(map.getContainer().querySelector(".maplibregl-ctrl-top-right"))].filter(Boolean);
+  // 帰属表示（PC では地図の下端に2行）は色の付くメッシュだけが避ける。「2070年までに推計上0」の灰色は下に入ってよい
+  const attrib = rel(map.getContainer().querySelector(".maplibregl-ctrl-bottom-right"));
+  const center = maplibregl.MercatorCoordinate.fromLngLat(cam.center);
+  const corners = mesh.features.flatMap((f) => {
+    const [[w, s], [e, n]] = bboxOf([f.geometry.coordinates[0]]);
+    const grey = f.properties.class === "zero";
+    return [[w, s], [e, s], [e, n], [w, n]].map((c) => ({ m: maplibregl.MercatorCoordinate.fromLngLat(c), grey }));
+  });
+  const M = 2; // 余白（px）
+  // ズーム z で中心を画面上 (dx, dy) ずらしたとき、全メッシュが地図内に収まり、凡例などに重ならないか
+  const fits = (z, dx, dy) => {
+    const scale = 512 * 2 ** z;
+    const inside = (r, x, y) => x > r.l - M && x < r.r + M && y > r.t - M && y < r.b + M;
+    return corners.every(({ m, grey }) => {
+      const x = (m.x - center.x) * scale + box.width / 2 - dx;
+      const y = (m.y - center.y) * scale + box.height / 2 - dy;
+      if (x < M || y < M || x > box.width - M || y > box.height - M) return false;
+      if (!grey && attrib && inside(attrib, x, y)) return false;
+      return !blocks.some((r) => inside(r, x, y));
+    });
+  };
+  // 大きいズームから順に、中心のずらし方（メインの塊の中心に近い順）を試し、最初に収まったものを使う
+  const STEP = 16, RANGE = 240;
+  const offsets = [];
+  for (let dx = -RANGE; dx <= RANGE; dx += STEP) for (let dy = -RANGE; dy <= RANGE; dy += STEP) offsets.push([dx, dy]);
+  offsets.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+  for (let z = cam.zoom; z > cam.zoom - 2; z -= 0.05) {
+    const hit = offsets.find(([dx, dy]) => fits(z, dx, dy));
+    if (hit) {
+      const scale = 512 * 2 ** z;
+      const c = new maplibregl.MercatorCoordinate(center.x + hit[0] / scale, center.y + hit[1] / scale).toLngLat();
+      return { center: c, zoom: z, pitch: 0, bearing: 0 };
+    }
+  }
+  return { center: cam.center, zoom: cam.zoom - 2, pitch: 0, bearing: 0 };
+}
+
+function initViewToggle(map, mesh) {
+  let tilted = null; // 真上に切り替える前の視点（戻すときに使う）
+  // 見方は地図の傾きで決める（手で傾けたときも維持率の色に戻る）
+  const update = () => applyViewMode(map, map.getPitch() < TOP_PITCH);
   document.addEventListener("click", (e) => {
     if (!e.target.closest("[data-view-toggle]")) return;
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TOP_VIEW_MS;
-    if (map.getPitch() < 1) {
+    if (map.getPitch() < TOP_PITCH) {
+      applyViewMode(map, false); // 傾け始めと同時に維持率の色へ
       map.easeTo({ ...(tilted ?? { pitch: INITIAL_PITCH }), duration });
     } else {
+      applyViewMode(map, true); // 真上へ動き始めと同時に人口の色へ
       tilted = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-      // 真上からは町全体が凡例・下部パネルを避けて入るように寄せる（真上なら cameraForBounds がそのまま使える）
-      const a = freeArea(map, 16);
-      const box = map.getContainer().getBoundingClientRect();
-      const cam = map.cameraForBounds(bounds, {
-        padding: { left: a.left, right: box.width - a.right, top: a.top, bottom: box.height - a.bottom },
-        bearing: 0,
-      });
-      map.easeTo({ ...(cam ?? {}), pitch: 0, bearing: 0, duration });
+      map.easeTo({ ...(topCamera(map, mesh) ?? {}), pitch: 0, bearing: 0, duration });
     }
   });
   map.on("pitchend", update);
@@ -297,7 +372,7 @@ async function main() {
   initBasemapSwitch(map);
   initPresentMode(map);
   initTooltip(map);
-  initViewToggle(map, meshBounds(mesh));
+  initViewToggle(map, mesh);
 
   map.on("click", (e) => {
     const props = meshAt(map, e.point);
@@ -322,6 +397,7 @@ async function main() {
     onYear: (year) => {
       state.year = year;
       setZeroYear(map, year);
+      renderPopLegend();
       renderStat();
       renderPanel();
     },
