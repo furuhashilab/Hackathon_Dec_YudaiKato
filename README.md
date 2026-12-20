@@ -2,7 +2,9 @@
 
 流域で読む、横瀬町のこれから。
 
-横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、流域（谷）の単位で読み解くWebマップです。
+横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、国勢調査の大字（横瀬地区／芦ヶ久保地区）と、メッシュのつながり方（メインの塊／離れた集落）で分析するWebマップです。
+
+芦ヶ久保地区は、横瀬川の上流側にあたります。
 12月 YOKOZE Atlas ハッカソン by MORIGAWA の成果物です。
 
 - 公開URL：<https://furuhashilab.github.io/Hackathon_Dec_YudaiKato/>（GitHub Pages、main の /(root)、2026-12-20 公開）
@@ -17,7 +19,7 @@
 - 地区（横瀬地区・芦ヶ久保地区）の境界：政府統計の総合窓口(e-Stat) 境界データを加工して作成（令和2年国勢調査 小地域（町丁・字等）境界。e-Stat 利用規約・政府標準利用規約2.0準拠）
   - 国勢調査の小地域名「大字芦ケ久保」は、駅名に合わせて「芦ヶ久保」と表記を揃えた
   - 各メッシュは中心点が入る大字の地区に割り当てた（どちらにも入らない1メッシュは最寄りの大字）
-- 河川の線（表示専用）：© OpenStreetMap contributors (ODbL)。`data/processed/rivers.geojson` は ODbL です。谷区分の計算には使っていません
+- 河川の線（表示専用）：© OpenStreetMap contributors (ODbL)。`data/processed/rivers.geojson` は ODbL です。地区・塊の区分や集計には使っていません
 - その他の元データ、取得日、ライセンスは [data/raw/SOURCES.md](data/raw/SOURCES.md) を参照
 
 ## データの再生成

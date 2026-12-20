@@ -36,7 +36,7 @@ SHA-256 は取得直後に計算した値です。
 
 - 提供：© OpenStreetMap contributors
 - ライセンス：ODbL 1.0（https://www.openstreetmap.org/copyright）。加工した `data/processed/rivers.geojson` も ODbL
-- 用途：地図上の河川の線の表示だけ。谷区分の計算には使わない
+- 用途：地図上の河川の線の表示だけ。地区・塊の区分や集計には使わない
 - 取得方法：Overpass API（https://overpass-api.de/api/interpreter）に POST
 - 取得日時：2026-12-20T06:51:38Z（レスポンスの timestamp_osm_base：2026-12-20T06:51:04Z）。1回目（06:51:12Z）は HTTP 502 だったので、同じエンドポイントで再試行した
 - クエリ（bbox は横瀬町160メッシュの範囲に約0.01°の余白を加えたもの）：

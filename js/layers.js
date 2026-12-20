@@ -94,7 +94,7 @@ export function addDataLayers(map, { mesh, areas, rivers, year }) {
         "fill-extrusion-color": cssVar("--shadow-2020"),
         "fill-extrusion-height": HEIGHT_2020,
         "fill-extrusion-base": shadowBaseExpr(weights),
-        "fill-extrusion-opacity": 0.3,
+        "fill-extrusion-opacity": 0.15,
       },
     });
   }
