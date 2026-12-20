@@ -8,6 +8,7 @@
 
 - 公開URL：<https://furuhashilab.github.io/Hackathon_Dec_YudaiKato/>（GitHub Pages、main の /(root)、2026-12-20 公開）
 - 仕様：[docs/SPEC.md](docs/SPEC.md)
+- 報告：[YOKOZEatlas2026 Issue #29](https://github.com/furuhashilab/YOKOZEatlas2026/issues/29)
 
 | 2020年 | 2070年 |
 | --- | --- |
