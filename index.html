@@ -16,14 +16,23 @@
   <fieldset class="basemap-switch" id="basemapSwitch">
     <legend class="visually-hidden">背景地図</legend>
   </fieldset>
+  <button type="button" class="present-button" id="presentButton" aria-pressed="false" title="右のパネルを畳んで地図を広げる（発表用）">全画面</button>
   <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog" aria-label="このマップについて"><span class="about-long">このマップについて</span><span class="about-short" aria-hidden="true">?</span></button>
 </header>
+
+<p class="summary-bar" id="summaryBar" aria-live="off">
+  <span class="summary-main" id="summaryMain">横瀬町の人口</span>
+  <span class="summary-source">国土数値情報 将来推計人口（令和6年推計）</span>
+</p>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
 
 <section class="legend" aria-labelledby="legendTitle">
-  <h2 class="legend-title" id="legendTitle">2070年までの維持率</h2>
-  <p class="legend-note">色はメッシュごとに固定（年では変わりません）。高さ＝選択した年の人口</p>
+  <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
+  <div class="legend-body" id="legendBody">
+  <h2 class="legend-title" id="legendTitle">色＝2070年までにどれだけ残るか</h2>
+  <p class="legend-sub">（維持率＝2070年人口÷2020年人口）</p>
+  <p class="legend-sub legend-height">高さ＝選択した年の人口</p>
   <ul class="legend-items" id="legendItems"></ul>
   <ul class="legend-items legend-lines">
     <li><span class="line-sample line-shadow" aria-hidden="true"></span>2020年から減った分（半透明）</li>
@@ -31,6 +40,7 @@
     <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
     <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
   </ul>
+  </div>
 </section>
 
 <aside class="panel" id="panel" aria-label="グラフと詳細">
@@ -61,14 +71,19 @@
     </div>
   </div>
   <div class="control-row">
-    <button type="button" class="chip-button" id="top18Button" aria-pressed="false">上位18ブロック</button>
+    <button type="button" class="chip-button chip-wrap" id="top18Button" aria-pressed="false"><span class="nowrap">2070年の町＝</span><span class="nowrap">今の18ブロック分</span></button>
+    <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る</button>
     <button type="button" class="chip-button panel-open" id="panelOpen" aria-controls="panel" aria-expanded="false">グラフと詳細</button>
   </div>
   <p class="top18-message" id="top18Message" aria-live="polite" hidden></p>
 </section>
 
 <dialog class="about" id="aboutDialog" aria-labelledby="aboutTitle">
-  <h2 id="aboutTitle">このマップについて</h2>
+  <div class="about-head">
+    <h2 id="aboutTitle">このマップについて</h2>
+    <form method="dialog"><button class="chip-button" type="submit">閉じる</button></form>
+  </div>
+  <div class="about-body">
   <p>横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、国勢調査の大字（横瀬地区／芦ヶ久保地区）と、メッシュのつながり方（メインの塊／離れた集落）で読むWebマップです。柱の高さは選択した年の人口、色は2070年までの維持率（2070年÷2020年）です。</p>
   <h3>注意</h3>
   <ul>
@@ -90,7 +105,7 @@
     <li>背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（淡色地図）、または <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>（右上で切り替え）</li>
     <li>2025年 速報値：<a href="https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html" target="_blank" rel="noopener">埼玉県「令和7年国勢調査速報結果による人口及び世帯数」</a></li>
   </ul>
-  <form method="dialog"><button class="chip-button" type="submit">閉じる</button></form>
+  </div>
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>

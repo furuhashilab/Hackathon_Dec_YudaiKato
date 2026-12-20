@@ -116,7 +116,7 @@ export function renderMesh(el, summary, props, year) {
     </dl>
     ${lineChart({
       years: summary.years,
-      series: [{ label: "このメッシュ", values, color: cssVar(`--class-${props.class}`) }],
+      series: [{ label: "このメッシュ", values, color: cssVar(`--class-${props.class}`), outline: cssVar("--swatch-border") }],
       selectedYear: year,
       title: `メッシュ ${props.MESH_ID} の人口の推移`,
       width: 320,

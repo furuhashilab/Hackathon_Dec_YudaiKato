@@ -18,6 +18,7 @@ export const BASEMAPS = {
         },
       },
       layers: [{ id: "pale", type: "raster", source: "pale" }],
+      // 彩度・不透明度・明るさは muteBasemap() が CSS 変数から入れる
     },
   },
   // OpenFreeMap（キー・登録不要、利用回数の制限なし、SLA なし）。帰属表示：OpenFreeMap © OpenMapTiles Data from OpenStreetMap
@@ -28,6 +29,41 @@ export const BASEMAPS = {
 };
 
 export const DEFAULT_BASEMAP = "pale";
+
+const cssNum = (name, fallback) => {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(v) ? v : fallback;
+};
+
+/**
+ * 背景地図を控えめにする（データを主役にするため）。style.load のたびに呼ぶ。
+ * 地理院淡色：グレー化と半透明（暗い版では明るさの上限を下げる）。
+ * OpenFreeMap：もともと淡いので、文字・線・面の不透明度だけ下げる。
+ */
+export function muteBasemap(map, key) {
+  if (key === "pale" && map.getLayer("pale")) {
+    map.setPaintProperty("pale", "raster-saturation", cssNum("--basemap-saturation", -1));
+    map.setPaintProperty("pale", "raster-opacity", cssNum("--basemap-opacity", 0.55));
+    map.setPaintProperty("pale", "raster-brightness-max", cssNum("--basemap-brightness-max", 1));
+    return;
+  }
+  if (key === "osm") {
+    for (const layer of map.getStyle().layers) {
+      try {
+        if (layer.type === "symbol") {
+          map.setPaintProperty(layer.id, "text-opacity", 0.55);
+          map.setPaintProperty(layer.id, "icon-opacity", 0.55);
+        } else if (layer.type === "line") {
+          map.setPaintProperty(layer.id, "line-opacity", 0.5);
+        } else if (layer.type === "fill") {
+          map.setPaintProperty(layer.id, "fill-opacity", 0.6);
+        }
+      } catch {
+        // 一部のレイヤでプロパティが使えなくても表示は続ける
+      }
+    }
+  }
+}
 
 /**
  * 背景地図を切り替える。カメラ（中心・ズーム・傾き・向き）は切り替え後に戻す。

@@ -5,7 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /**
  * 折れ線グラフの SVG 文字列。
- * series: [{ label, values: {年: 値}, color, dash? }]（値が null の年は線を切る）
+ * series: [{ label, values: {年: 値}, color, dash?, outline? }]（値が null の年は線を切る。outline は淡い色の線の縁取り）
  * selectedYear の位置に縦線と点を出す。yMax を省くと系列の最大値。
  */
 export function lineChart({ years, series, selectedYear, yMax, yFormat = (v) => v, title, width = 320, height = 150, compact = false }) {
@@ -39,10 +39,11 @@ export function lineChart({ years, series, selectedYear, yMax, yFormat = (v) => 
       .filter((yr) => s.values[yr] !== null && s.values[yr] !== undefined)
       .map((yr, i) => `${i === 0 ? "M" : "L"}${x(yr).toFixed(1)} ${y(s.values[yr]).toFixed(1)}`)
       .join(" ");
+    if (s.outline) parts.push(`<path d="${d}" fill="none" stroke="${s.outline}" stroke-width="4" stroke-linejoin="round"/>`);
     parts.push(`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} stroke-linejoin="round"/>`);
     const v = s.values[selectedYear];
     if (selectedYear !== undefined && v !== null && v !== undefined) {
-      parts.push(`<circle cx="${x(selectedYear)}" cy="${y(v)}" r="3.5" fill="${s.color}" stroke="#fff" stroke-width="1.5"/>`);
+      parts.push(`<circle cx="${x(selectedYear)}" cy="${y(v)}" r="3.5" fill="${s.color}" stroke="${s.outline ?? "#fff"}" stroke-width="1.5"/>`);
     }
   }
   return `<svg xmlns="${NS}" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(title)}">${parts.join("")}</svg>`;

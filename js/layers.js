@@ -1,6 +1,5 @@
 // データのソースとレイヤ。背景地図を切り替えたら addDataLayers() を呼び直す
 export const HEIGHT_PER_PERSON = 6; // m／人。全時点で同じスケール（4・6・8m を比較して 6m に決定）
-export const SLIDER_ANIMATION_MS = 500; // 年を変えたときに柱の高さが変わる時間
 
 const DATA_ATTRIBUTION =
   '<a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報（将来推計人口・鉄道）</a>（CC BY 4.0）・<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データ</a>を加工して作成';
@@ -19,39 +18,83 @@ function classColorExpr() {
   return expr;
 }
 
-// 表示中の高さ＝各年の人口の重み付き和。アニメーションの途中も同じ形で表す
-let weights = {};
+// 表示中の人口は feature-state の pop（スライダー位置で前後の5年値を直線補間した値）。
+// 高さの式は固定し、毎フレーム feature-state だけを更新する（式の差し替えやデータの送り直しをしない）。
+// feature-state がまだ無いとき（読み込み直後）は 2020年の値
+let currentPos = 0;
+let currentYears = null;
+let meshFeatures = [];
 
-function heightExpr(w) {
-  const terms = Object.entries(w)
-    .filter(([, k]) => k > 1e-6)
-    .map(([year, k]) => ["*", ["get", `PTN_${year}`], k]);
-  const sum = terms.length === 0 ? 0 : terms.length === 1 ? terms[0] : ["+", ...terms];
-  return ["*", sum, HEIGHT_PER_PERSON];
+const POP = ["coalesce", ["feature-state", "pop"], ["get", "PTN_2020"]];
+function heightExpr() {
+  return ["*", POP, HEIGHT_PER_PERSON];
 }
 
 const HEIGHT_2020 = ["*", ["get", "PTN_2020"], HEIGHT_PER_PERSON];
 
 // 2020年の影は「選択年の柱の上から2020年の高さまで」＝失われた分だけを描く。柱と重ならないので柱の色が薄まらない。
 // 2020年より増えたメッシュでは影の厚みは0（底面を高さで頭打ちにする）
-function shadowBaseExpr(w) {
-  return ["min", heightExpr(w), HEIGHT_2020];
+// 減った分が1m未満のメッシュは影を描かない（厚み0の面が柱の上面と重なり、上面がくすむため）
+function noLoss() {
+  return ["<", ["-", HEIGHT_2020, heightExpr()], 1];
+}
+function shadowBaseExpr() {
+  return ["case", noLoss(), 0, ["min", heightExpr(), HEIGHT_2020]];
+}
+function shadowHeightExpr() {
+  return ["case", noLoss(), 0, HEIGHT_2020];
 }
 
 const DIM_OPACITY = 0.25;
+
+// 2020年の高さの位置に付ける細い線。メッシュの外周だけの枠（中を抜いた多角形）を厚み CAP_M で持ち上げる。
+// 板にすると斜め上から天面が見えて蓋のように見えるため枠にする。減った分のないメッシュには描かない
+const CAP_M = 6;
+const FRAME_INSET = 0.08; // 枠の幅＝メッシュの一辺の8%（約20m）
+
+/** 各メッシュの外周の枠（外側の四角形から内側の四角形を抜いた多角形）。属性はそのまま引き継ぐ */
+export function meshFrames(mesh) {
+  return {
+    type: "FeatureCollection",
+    features: mesh.features.map((f) => {
+      const ring = f.geometry.coordinates[0];
+      const xs = ring.map((c) => c[0]), ys = ring.map((c) => c[1]);
+      const [w, e, s, n] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const dx = (e - w) * FRAME_INSET, dy = (n - s) * FRAME_INSET;
+      const outer = [[w, s], [e, s], [e, n], [w, n], [w, s]];
+      const inner = [[w + dx, s + dy], [w + dx, n - dy], [e - dx, n - dy], [e - dx, s + dy], [w + dx, s + dy]];
+      return { type: "Feature", properties: f.properties, geometry: { type: "Polygon", coordinates: [outer, inner] } };
+    }),
+  };
+}
+function capBaseExpr() {
+  return ["case", noLoss(), 0, ["max", ["-", HEIGHT_2020, CAP_M], heightExpr()]];
+}
+const cssNumVar = (name, fallback) => {
+  const v = parseFloat(cssVar(name));
+  return Number.isFinite(v) ? v : fallback;
+};
 
 function zeroFilter(year) {
   return ["==", ["get", `PTN_${year}`], 0];
 }
 
-export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = null, top18 = false }) {
-  if (Object.keys(weights).length === 0) weights = { [year]: 1 };
+export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, selectedId = null, top18 = false }) {
+  meshFeatures = mesh.features;
+  if (!currentYears) {
+    currentYears = years;
+    currentPos = years.indexOf(year);
+  }
+  // 側面の陰影を弱め、柱の色（特に淡い 25〜50%）がくすまないようにする
+  map.setLight({ anchor: "viewport", color: "#ffffff", intensity: 0.25, position: [1.15, 210, 30] });
 
   if (!map.getSource("areas")) map.addSource("areas", { type: "geojson", data: areas });
   if (!map.getSource("rivers")) map.addSource("rivers", { type: "geojson", data: rivers, attribution: RIVER_ATTRIBUTION });
-  if (!map.getSource("mesh")) map.addSource("mesh", { type: "geojson", data: mesh, attribution: DATA_ATTRIBUTION });
+  // promoteId：MESH_ID を feature-state の id にする
+  if (!map.getSource("mesh")) map.addSource("mesh", { type: "geojson", data: mesh, attribution: DATA_ATTRIBUTION, promoteId: "MESH_ID" });
+  if (!map.getSource("mesh-frame")) map.addSource("mesh-frame", { type: "geojson", data: frames, promoteId: "MESH_ID" });
 
-  // 下から：大字の境界 → 河川 → 選択年の柱 → 2020年の影 → 推計上0の点線
+  // 下から：大字の境界 → 河川 → 選択年の柱 → 2020年の影（維持率の色の半透明）→ 2020年の線 → 推計上0の点線
   // 影は柱の上に積む（shadowBaseExpr）。柱を囲む形で先に描くと、半透明の面が奥行きの判定で中の柱を隠すため
   if (!map.getLayer("area-lines")) {
     map.addLayer({
@@ -85,7 +128,7 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
       layout: { visibility: "none" },
       paint: {
         "fill-extrusion-color": classColorExpr(),
-        "fill-extrusion-height": heightExpr(weights),
+        "fill-extrusion-height": heightExpr(),
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": DIM_OPACITY,
       },
@@ -98,9 +141,10 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
       source: "mesh",
       paint: {
         "fill-extrusion-color": classColorExpr(),
-        "fill-extrusion-height": heightExpr(weights),
+        "fill-extrusion-height": heightExpr(),
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": 0.92,
+        "fill-extrusion-vertical-gradient": false,
       },
     });
   }
@@ -110,10 +154,25 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
       type: "fill-extrusion",
       source: "mesh",
       paint: {
-        "fill-extrusion-color": cssVar("--shadow-2020"),
-        "fill-extrusion-height": HEIGHT_2020,
-        "fill-extrusion-base": shadowBaseExpr(weights),
-        "fill-extrusion-opacity": 0.15,
+        "fill-extrusion-color": classColorExpr(), // その柱の維持率の色を半透明に
+        "fill-extrusion-height": shadowHeightExpr(),
+        "fill-extrusion-base": shadowBaseExpr(),
+        "fill-extrusion-opacity": cssNumVar("--shadow-2020-opacity", 0.2),
+        "fill-extrusion-vertical-gradient": false,
+      },
+    });
+  }
+  if (!map.getLayer("mesh-shadow-cap")) {
+    map.addLayer({
+      id: "mesh-shadow-cap",
+      type: "fill-extrusion",
+      source: "mesh-frame",
+      paint: {
+        "fill-extrusion-color": cssVar("--shadow-cap"),
+        "fill-extrusion-height": shadowHeightExpr(),
+        "fill-extrusion-base": capBaseExpr(),
+        "fill-extrusion-opacity": 0.9,
+        "fill-extrusion-vertical-gradient": false,
       },
     });
   }
@@ -149,6 +208,8 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
       paint: { "line-color": cssVar("--selected"), "line-width": 3 },
     });
   }
+  // 背景地図の切り替えでソースを作り直すと feature-state が消えるので、表示中の位置を入れ直す
+  applyPosition(map);
 }
 
 export function setTop18(map, on) {
@@ -169,43 +230,35 @@ export function meshAt(map, point) {
   return hit ? hit.properties : null;
 }
 
-const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let frame = null;
-
-// 柱の高さを今の表示から year の人口へ duration ミリ秒で変える。途中で呼ばれたら、その時点の高さから続ける。
-// MapLibre はデータ駆動の高さを補間（transition）しないので、毎フレーム式を更新する。
-export function setYear(map, year, duration = SLIDER_ANIMATION_MS) {
-  if (frame !== null) cancelAnimationFrame(frame);
-  frame = null;
-  const from = { ...weights };
-  const to = { [year]: 1 };
-
-  const apply = () => {
-    for (const id of ["mesh-columns", "mesh-columns-dim"]) {
-      if (map.getLayer(id)) map.setPaintProperty(id, "fill-extrusion-height", heightExpr(weights));
-    }
-    if (map.getLayer("mesh-shadow")) map.setPaintProperty("mesh-shadow", "fill-extrusion-base", shadowBaseExpr(weights));
-  };
-  // 推計上0の点線は、行き先の年に合わせてすぐ切り替える
-  if (map.getLayer("mesh-zero")) map.setFilter("mesh-zero", zeroFilter(year));
-
-  if (duration <= 0 || prefersReducedMotion()) {
-    weights = to;
-    apply();
-    return;
+/** スライダー位置 pos での各メッシュの人口（前後の5年値の直線補間）を feature-state に入れる */
+function applyPosition(map) {
+  if (!currentYears || !map.getSource("mesh")) return;
+  const years = currentYears;
+  const i0 = Math.min(Math.floor(currentPos), years.length - 2);
+  const f = Math.min(1, Math.max(0, currentPos - i0));
+  const k0 = `PTN_${years[i0]}`, k1 = `PTN_${years[i0 + 1]}`;
+  const hasFrame = !!map.getSource("mesh-frame");
+  for (const feat of meshFeatures) {
+    const p = feat.properties;
+    const pop = p[k0] * (1 - f) + p[k1] * f;
+    map.setFeatureState({ source: "mesh", id: p.MESH_ID }, { pop });
+    if (hasFrame) map.setFeatureState({ source: "mesh-frame", id: p.MESH_ID }, { pop });
   }
-  const start = performance.now();
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // ease-in-out
-    const w = {};
-    for (const [y, k] of Object.entries(from)) w[y] = k * (1 - e);
-    w[year] = (w[year] ?? 0) + e;
-    weights = t < 1 ? w : to;
-    apply();
-    frame = t < 1 ? requestAnimationFrame(step) : null;
-  };
-  frame = requestAnimationFrame(step);
+}
+
+/**
+ * スライダーの位置 pos（0＝最初の年、小数可）に合わせて柱の高さを変える。
+ * 高さは前後の5年値の直線補間（例：pos=1.4 → 2025年×0.6＋2030年×0.4）。アニメーションは呼び出し側（controls.js）が持つ
+ */
+export function setPosition(map, years, pos) {
+  currentYears = years;
+  currentPos = pos;
+  applyPosition(map);
+}
+
+/** 「選択した年に推計上0」の点線を、表示中の5年に合わせる */
+export function setZeroYear(map, year) {
+  if (map.getLayer("mesh-zero")) map.setFilter("mesh-zero", zeroFilter(year));
 }
 
 // 駅のラベル（HTML マーカー。地区のラベルと同じ理由）
