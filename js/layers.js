@@ -2,7 +2,7 @@
 export const HEIGHT_PER_PERSON = 4; // m／人。全時点で同じスケール
 
 const DATA_ATTRIBUTION =
-  '人口：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-mesh250r6.html" target="_blank" rel="noopener">国土数値情報 250mメッシュ別将来推計人口（R6国政局推計）</a>（CC BY 4.0）を加工';
+  '人口：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-mesh250r6.html" target="_blank" rel="noopener">国土数値情報 250mメッシュ別将来推計人口（R6国政局推計）</a>（CC BY 4.0）を加工 ／ 地区：<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データを加工して作成</a>';
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 

@@ -54,3 +54,18 @@ SHA-256 は取得直後に計算した値です。
 - 発表日：2026年5月20日（URL の news2027052001 は埼玉県サイトのページ番号）
 - URL：https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html
 - ファイルは取得せず、数値を出典つきで引用する
+
+## 令和2年国勢調査 小地域（町丁・字等）境界データ 横瀬町
+
+- 提供：総務省統計局「政府統計の総合窓口（e-Stat）」地図で見る統計（統計GIS）境界データ
+- ファイルURL：https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212020&code=11361&coordSys=1&format=shape&downloadType=5&datum=2011
+  （令和2年国勢調査 小地域（町丁・字等）、横瀬町 11361、世界測地系緯度経度、Shapefile、JGD2011）
+- ファイル：`A002005212020DDSWC11361-JGD2011.zip`（21,217 bytes。中身 `r2ka11361.shp/.shx/.dbf/.prj`、EPSG:6668、UTF-8）
+- SHA-256：`0f6c4c03325269d8849de56fd2ffe9d771dd610c0a0b79ba5b18c29380d0d21b`
+- 取得日時：2026-12-20T07:23:37Z（HTTP 200、1回目で取得）
+- 利用条件：e-Stat 利用規約（https://www.e-stat.go.jp/terms-of-use）。政府標準利用規約（第2.0版）に準拠し、CC BY 4.0 と互換。出典の記載と、加工した場合はその旨の記載が必要
+- 出典表記：「政府統計の総合窓口(e-Stat) 境界データを加工して作成」
+- 内容：小地域 2 件（大字単位）
+  - 113610010 大字横瀬（JINKO 7,559、SETAI 2,917、AREA 26,185,928.592 m²）
+  - 113610020 大字芦ケ久保（JINKO 420、SETAI 163、AREA 22,974,033.707 m²）
+  - 表記は「芦ケ久保」（大きい「ケ」）。駅名（N02）は「芦ヶ久保」
