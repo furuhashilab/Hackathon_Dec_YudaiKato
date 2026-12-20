@@ -241,18 +241,22 @@ body.is-presenting .controls { right: 16px; }
   background: linear-gradient(90deg, color-mix(in srgb, var(--pop-1) 60%, transparent), color-mix(in srgb, var(--pop-3) 40%, transparent), color-mix(in srgb, var(--pop-5) 30%, transparent));
 }
 
-/* 色の意味の切り替え（凡例の一番上。スマホでは閉じた「凡例」ボタンの横にも見える） */
-.legend-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.color-switch { display: inline-flex; align-items: center; font-size: 12px; }
-.color-switch-label { margin-right: 4px; font-weight: 700; }
-.color-switch button {
-  min-height: 28px; padding: 0 10px; border: 1px solid rgba(0, 0, 0, 0.25); background: #fff; color: var(--ink);
-  font: inherit; font-weight: 700; cursor: pointer;
+/* 色の意味の切り替え（セグメント型）。PC は地図右上の「真上から見る」の下に同じ幅で、スマホは下部パネル */
+.view-toggle-ctrl, .color-seg-ctrl { width: 112px; }
+.view-toggle-ctrl .view-toggle-btn { width: 100%; }
+.color-seg { display: inline-flex; flex-direction: column; gap: 2px; }
+.color-seg-ctrl { clear: both; padding: 3px 4px 4px; border-radius: 4px; background: var(--surface); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1); }
+.color-seg-label { font-size: 10.5px; font-weight: 700; color: var(--ink-sub); line-height: 1.2; padding-left: 2px; }
+.color-seg-buttons { display: flex; }
+.color-seg-buttons button {
+  flex: 1; min-height: 28px; padding: 0 6px; border: 1px solid rgba(0, 0, 0, 0.25); background: #fff; color: #1f2933;
+  font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer;
 }
-.color-switch button:first-of-type { border-radius: 999px 0 0 999px; }
-.color-switch button:last-of-type { border-radius: 0 999px 999px 0; border-left: 0; }
-.color-switch button[aria-pressed="true"] { background: var(--ink); color: var(--page-bg); border-color: var(--ink); }
-.color-switch button:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 1px; }
+.color-seg-buttons button:first-child { border-radius: 999px 0 0 999px; }
+.color-seg-buttons button:last-child { border-radius: 0 999px 999px 0; border-left: 0; }
+.color-seg-buttons button[aria-pressed="true"] { background: var(--ink); color: var(--page-bg); border-color: var(--ink); }
+.color-seg-buttons button:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 1px; }
+.color-seg-sheet { display: none; }
 .line-sample { width: 18px; height: 0; flex: none; border-top: 2px solid; }
 .line-shadow {
   height: 10px; border: 0; border-top: 2px solid var(--shadow-cap);
@@ -319,13 +323,11 @@ body.is-presenting .controls { right: 16px; }
     font: inherit; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); cursor: pointer;
   }
   .legend-toggle::after { content: "▾"; }
-  .legend.is-open .legend-toggle { box-shadow: none; }
-  .legend-head { margin-bottom: 0; }
-  .legend.is-open .legend-head { margin-bottom: 6px; }
-  /* 閉じた状態でも「凡例」ボタンの横で色を切り替えられる */
-  .legend:not(.is-open) .color-switch { padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
-  .color-switch { font-size: 11.5px; }
-  .color-switch button { min-height: 28px; padding: 0 9px; }
+  .legend.is-open .legend-toggle { margin-bottom: 6px; box-shadow: none; }
+  .color-seg-ctrl { display: none !important; }
+  .color-seg-sheet { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
+  .color-seg-sheet .color-seg-label { font-size: 12px; color: var(--ink); padding: 0; }
+  .color-seg-sheet .color-seg-buttons button { min-height: 36px; padding: 0 12px; font-size: 13px; }
   .legend.is-open .legend-toggle::after { content: "▴"; }
   .view-toggle-ctrl { display: none !important; }
   .view-toggle-sheet { display: inline-block; }
@@ -379,5 +381,16 @@ html.theme-dark .maplibregl-ctrl-attrib a { color: var(--ink-sub); }
 html.theme-dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
 html.theme-dark .view-toggle-ctrl .view-toggle-btn { color: var(--ink); }
 html.theme-dark .view-toggle-ctrl .view-toggle-btn[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }
-html.theme-dark .color-switch button { background: #2a2e35; color: var(--ink); border-color: rgba(255, 255, 255, 0.2); }
-html.theme-dark .color-switch button[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }
+html.theme-dark .color-seg-buttons button { background: #2a2e35; color: var(--ink); border-color: rgba(255, 255, 255, 0.2); }
+html.theme-dark .color-seg-buttons button[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }
+
+/* MapLibre の「.maplibregl-ctrl button:not(:disabled):hover」に負けないよう、地図上のボタンの押下状態は詳細度を上げる
+   （ホバー中に背景が淡くなり、白い文字が見えなくなるのを防ぐ） */
+.maplibregl-ctrl.view-toggle-ctrl button.view-toggle-btn[aria-pressed="true"],
+.maplibregl-ctrl.view-toggle-ctrl button.view-toggle-btn[aria-pressed="true"]:not(:disabled):hover,
+.maplibregl-ctrl.color-seg-ctrl .color-seg-buttons button[aria-pressed="true"],
+.maplibregl-ctrl.color-seg-ctrl .color-seg-buttons button[aria-pressed="true"]:not(:disabled):hover {
+  background: var(--ink); color: var(--page-bg);
+}
+.maplibregl-ctrl.color-seg-ctrl .color-seg-buttons button[aria-pressed="false"]:not(:disabled):hover { background: #eef0f2; }
+html.theme-dark .maplibregl-ctrl.color-seg-ctrl .color-seg-buttons button[aria-pressed="false"]:not(:disabled):hover { background: #353a42; }

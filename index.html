@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css">
+<link rel="stylesheet" href="./css/style.css?v=aff71f57">
 </head>
 <body>
 <header class="site-header">
@@ -28,14 +28,7 @@
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
 
 <section class="legend" aria-labelledby="legendTitle">
-  <div class="legend-head">
-    <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
-    <div class="color-switch" role="group" aria-label="色の意味">
-      <span class="color-switch-label">色：</span>
-      <button type="button" data-color-mode="rate" aria-pressed="true">維持率</button>
-      <button type="button" data-color-mode="pop" aria-pressed="false">人口</button>
-    </div>
-  </div>
+  <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
   <div class="legend-body" id="legendBody">
   <div class="legend-rate">
     <h2 class="legend-title" id="legendTitle">色＝2070年までにどれだけ残るか</h2>
@@ -88,6 +81,10 @@
   <div class="control-row">
     <button type="button" class="chip-button chip-wrap" id="top18Button" aria-pressed="false"><span class="nowrap">2070年の町＝</span><span class="nowrap">今の18ブロック分</span></button>
     <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る</button>
+    <div class="color-seg color-seg-sheet" role="group" aria-label="色の意味">
+      <span class="color-seg-label">色</span>
+      <span class="color-seg-buttons"><button type="button" data-color-mode="rate" aria-pressed="true">維持率</button><button type="button" data-color-mode="pop" aria-pressed="false">人口</button></span>
+    </div>
     <button type="button" class="chip-button panel-open" id="panelOpen" aria-controls="panel" aria-expanded="false">グラフと詳細</button>
   </div>
   <p class="top18-message" id="top18Message" aria-live="polite" hidden></p>
@@ -124,6 +121,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js"></script>
+<script type="module" src="./js/main.js?v=aff71f57"></script>
 </body>
 </html>

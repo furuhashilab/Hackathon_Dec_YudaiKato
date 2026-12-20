@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js";
+import { lineChart, toIndex } from "./charts.js?v=aff71f57";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

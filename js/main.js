@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js";
-import { initYearSlider } from "./controls.js";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js";
-import { renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=aff71f57";
+import { initYearSlider } from "./controls.js?v=aff71f57";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=aff71f57";
+import { renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=aff71f57";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -189,18 +189,38 @@ function topCamera(map, mesh) {
   return { center: cam.center, zoom: cam.zoom - 2, pitch: 0, bearing: 0 };
 }
 
+// 色の意味（PC：地図右上の「真上から見る」の下。スマホは下部パネルの同じ形のボタン）
+class ColorModeControl {
+  onAdd() {
+    this._el = document.createElement("div");
+    this._el.className = "maplibregl-ctrl color-seg color-seg-ctrl";
+    this._el.setAttribute("role", "group");
+    this._el.setAttribute("aria-label", "色の意味");
+    this._el.innerHTML =
+      '<span class="color-seg-label">色</span><span class="color-seg-buttons">' +
+      '<button type="button" data-color-mode="rate" aria-pressed="true">維持率</button>' +
+      '<button type="button" data-color-mode="pop" aria-pressed="false">人口</button></span>';
+    return this._el;
+  }
+  onRemove() {
+    this._el.remove();
+  }
+}
+
 function initViewToggle(map, mesh) {
   let tilted = null; // 真上に切り替える前の視点（戻すときに使う）
-  // 傾きで決まるのは影と枠の表示だけ（手で傾けたときも同じ判定）
+  // 手で傾けたとき（pitchend）は影と枠の表示だけを変え、色は変えない
   const update = () => applyTilt(map, map.getPitch() < TOP_PITCH);
   document.addEventListener("click", (e) => {
     if (!e.target.closest("[data-view-toggle]")) return;
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TOP_VIEW_MS;
     if (map.getPitch() < TOP_PITCH) {
       applyTilt(map, false); // 傾け始めと同時に影と枠を戻す
+      applyColorMode(map, "rate"); // 角度ボタンで斜めにしたら、色の初期値は維持率（その後は色ボタンで自由に変えられる）
       map.easeTo({ ...(tilted ?? { pitch: INITIAL_PITCH }), duration });
     } else {
       applyTilt(map, true); // 真上へ動き始めと同時に影と枠を消す
+      applyColorMode(map, "pop"); // 角度ボタンで真上にしたら、色の初期値は人口
       tilted = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
       map.easeTo({ ...(topCamera(map, mesh) ?? {}), pitch: 0, bearing: 0, duration });
     }
@@ -367,6 +387,7 @@ async function main() {
   if (cam) map.jumpTo(cam);
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   map.addControl(new ViewToggleControl(), "top-right");
+  map.addControl(new ColorModeControl(), "top-right");
   window.yokozeMap = map; // デバッグ用
 
   // 下部の操作パネルが帰属表示（出典）を隠さないよう、帰属表示の高さを CSS 変数に入れる

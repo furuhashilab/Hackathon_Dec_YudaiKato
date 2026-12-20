@@ -69,6 +69,14 @@ python3 -m venv .venv
 .venv/bin/python scripts/build_data.py
 ```
 
+## 画面（CSS・JS）を変更したとき
+
+`css/style.css` や `js/*.js` を変更したら、コミット前に次を実行してください。`index.html` と JS の import の URL に、中身から計算したバージョン番号（`?v=…`）を付け直します（ブラウザや GitHub Pages のキャッシュに古いファイルを使わせないため）。
+
+```sh
+python3 scripts/set_asset_version.py
+```
+
 ## ローカルで起動
 
 ```sh
