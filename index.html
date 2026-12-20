@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YOKOZE 2070</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<header class="site-header">
+  <h1 class="site-title">YOKOZE 2070</h1>
+  <p class="site-copy">流域で読む、横瀬町のこれから。</p>
+</header>
+
+<main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
+
+<section class="controls" aria-label="年の選択">
+  <div class="stat">
+    <span class="stat-year" id="statYear">2020年</span>
+    <span class="stat-pop" id="statPop">–</span>
+    <span class="stat-diff" id="statDiff"></span>
+  </div>
+  <div class="slider-wrap">
+    <input type="range" id="yearSlider" min="0" max="10" step="1" value="0" list="yearTicks" aria-label="年">
+    <datalist id="yearTicks"></datalist>
+    <div class="tick-labels" id="tickLabels" aria-hidden="true"></div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

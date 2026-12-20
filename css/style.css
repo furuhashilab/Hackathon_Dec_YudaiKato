@@ -1,0 +1,53 @@
+/* 色の定義はここに集約する（ブログ・グラレコの凡例と共通） */
+:root {
+  /* 維持率の分類（2070年 / 2020年） */
+  --class-ge75: #2c7fb8;
+  --class-50to75: #7fcdbb;
+  --class-25to50: #fdae61;
+  --class-lt25: #d7301f;
+  --class-zero: #9e9e9e;
+
+  /* 柱（色分け前の暫定色） */
+  --column-base: #4a6fa5;
+
+  --ink: #1f2933;
+  --ink-sub: #52606d;
+  --surface: rgba(255, 255, 255, 0.92);
+  --header-h: 44px;
+  --font: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif;
+  --font-num: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); color: var(--ink); background: #f4f4f2; overflow: hidden; }
+
+.site-header {
+  position: absolute; top: 0; left: 0; right: 0; height: var(--header-h); z-index: 2;
+  display: flex; align-items: baseline; gap: 12px; padding: 10px 16px;
+  background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.site-title { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
+.site-copy { margin: 0; font-size: 13px; color: var(--ink-sub); }
+
+#map { position: absolute; top: var(--header-h); left: 0; right: 0; bottom: 0; }
+
+.controls {
+  position: absolute; left: 16px; right: 16px; bottom: 36px; z-index: 2;
+  max-width: 640px; margin: 0 auto; padding: 10px 14px;
+  background: var(--surface); border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.stat { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.stat-year { font-size: 15px; font-weight: 700; }
+.stat-pop { font-family: var(--font-num); font-size: 22px; font-weight: 700; }
+.stat-diff { font-family: var(--font-num); font-size: 14px; color: var(--ink-sub); }
+
+.slider-wrap { margin-top: 6px; }
+#yearSlider { width: 100%; margin: 0; }
+.tick-labels { display: flex; justify-content: space-between; font-family: var(--font-num); font-size: 10px; color: var(--ink-sub); }
+
+@media (max-width: 767px) {
+  .site-copy { display: none; }
+  .controls { left: 8px; right: 8px; bottom: 56px; }
+  .tick-labels span:nth-child(even) { visibility: hidden; }
+}
