@@ -1,0 +1,560 @@
+"""YOKOZE 2070: Web 用データを data/raw/ の原本から再生成する。
+
+使い方（リポジトリのルートで）:
+    .venv/bin/python scripts/build_data.py
+
+入力（変更しない）:
+    data/raw/250m_mesh_2024_11_SHP.zip        250mメッシュ将来推計人口（CC BY 4.0）
+    data/raw/N02-25_GML.zip                   鉄道データ（CC BY 4.0）
+    data/raw/osm_waterways_yokoze_20261220.json  OSM 水路（ODbL、表示専用）
+    data/reference/yokoze-population-250m.geojson  照合用
+    data/valley_regions.geojson               谷の範囲ポリゴン（属性 valley、任意）
+    data/valley_overrides.csv                 MESH_ID -> valley の手動割り当て（任意、regions より優先）
+
+出力（data/processed/）:
+    yokoze_mesh.geojson, yokoze_mesh.parquet, rivers.geojson, stations.geojson,
+    summary.json, validation.md
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import pyogrio
+from shapely.geometry import LineString
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "data" / "raw"
+OUT = ROOT / "data" / "processed"
+REF = ROOT / "data" / "reference" / "yokoze-population-250m.geojson"
+OVERRIDES = ROOT / "data" / "valley_overrides.csv"
+REGIONS = ROOT / "data" / "valley_regions.geojson"
+
+POP_ZIP = RAW / "250m_mesh_2024_11_SHP.zip"
+POP_SHP = f"/vsizip/{POP_ZIP}/250m_mesh_2024_11.shp"
+N02_ZIP = RAW / "N02-25_GML.zip"
+N02_STATION = f"/vsizip/{N02_ZIP}/N02-25_GML/UTF-8/N02-25_Station.shp"
+OSM_JSON = RAW / "osm_waterways_yokoze_20261220.json"
+
+SHICODE = "11361"  # 横瀬町
+YEARS = list(range(2020, 2075, 5))
+AGE_YEARS = YEARS[1:]  # 年齢属性は 2025 年以降のみ
+TOP_N = 18
+TOL = 1e-4
+PROJ_CRS = "EPSG:6677"  # 平面直角座標系 第IX系（距離・重心計算用）
+
+# 1/4 地域メッシュ（250m）の大きさ：緯度 7.5秒、経度 11.25秒
+MESH_DLAT = 1 / 480
+MESH_DLON = 1 / 320
+
+CLASS_ORDER = ["zero", "lt25", "25to50", "50to75", "ge75"]
+CLASS_LABEL = {
+    "zero": "2070年までに推計上0",
+    "lt25": "25%未満",
+    "25to50": "25〜50%",
+    "50to75": "50〜75%",
+    "ge75": "75%以上",
+}
+
+CENSUS_2025 = {
+    "value": 7227,
+    "label": "令和7年国勢調査 速報値（横瀬町）",
+    "publisher": "埼玉県",
+    "title": "令和7年国勢調査速報結果による人口及び世帯数",
+    "published": "2026-05-20",
+    "url": "https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html",
+}
+
+log_lines: list[str] = []
+
+
+def log(msg: str = "") -> None:
+    print(msg)
+    log_lines.append(msg)
+
+
+def ptn(y: int) -> str:
+    return f"PTN_{y}"
+
+
+# ---------------------------------------------------------------- population
+def load_population() -> tuple[gpd.GeoDataFrame, dict]:
+    info = pyogrio.read_info(POP_SHP)
+    log(f"[pop] source CRS={info['crs']} features(埼玉県)={info['features']} encoding={info['encoding']}")
+    gdf = pyogrio.read_dataframe(POP_SHP, where=f"SHICODE = '{SHICODE}'")
+    log(f"[pop] SHICODE={SHICODE} で抽出: {len(gdf)} メッシュ")
+    gdf["MESH_ID"] = gdf["MESH_ID"].astype(str)
+    if gdf["MESH_ID"].duplicated().any():
+        sys.exit("MESH_ID が重複しています")
+
+    fields = list(info["fields"])
+    age_fields = [f for f in fields if f.startswith(("PT0", "PT1", "PT2", "PTA", "PTB", "PTC", "PTD", "PTE", "RT"))]
+    age = {
+        "all_fields": fields,
+        "age_fields_sample": sorted({f.rsplit("_", 1)[0] for f in age_fields}),
+        "null_counts": {},
+        "hitoku_nonnull": {},
+        "gassan_nonnull": {},
+        "ptn_vs_pt00_maxdiff": {},
+        "agegroup_sum_maxdiff": {},
+        "abc_sum_maxdiff": {},
+        "rtc_vs_calc_maxdiff": {},
+    }
+    numeric = [c for c in gdf.columns if c not in ("MESH_ID", "SHICODE", "geometry") and not c.startswith(("HITOKU", "GASSAN"))]
+    nulls = gdf[numeric].isna().sum()
+    age["null_counts"] = {k: int(v) for k, v in nulls[nulls > 0].items()}
+    for y in AGE_YEARS:
+        h, g = gdf[f"HITOKU{y}"], gdf[f"GASSAN{y}"]
+        hm = h.notna() & (h.astype(str).str.strip() != "")
+        age["hitoku_nonnull"][y] = dict(zip(gdf.loc[hm, "MESH_ID"], gdf.loc[hm, f"HITOKU{y}"].astype(str).str.strip()))
+        gm = g.notna() & (g.astype(str).str.strip() != "")
+        age["gassan_nonnull"][y] = dict(zip(gdf.loc[gm, "MESH_ID"], gdf.loc[gm, f"GASSAN{y}"].astype(str).str.strip()))
+        age["ptn_vs_pt00_maxdiff"][y] = float((gdf[ptn(y)] - gdf[f"PT00_{y}"]).abs().max())
+        age.setdefault("sum_ptn_minus_pt00", {})[y] = float(gdf[ptn(y)].sum() - gdf[f"PT00_{y}"].sum())
+        five = gdf[[f"PT{i:02d}_{y}" for i in range(1, 21)]].sum(axis=1)
+        age["agegroup_sum_maxdiff"][y] = float((five - gdf[f"PT00_{y}"]).abs().max())
+        abc = gdf[[f"PTA_{y}", f"PTB_{y}", f"PTC_{y}"]].sum(axis=1)
+        age["abc_sum_maxdiff"][y] = float((abc - gdf[f"PT00_{y}"]).abs().max())
+        with np.errstate(divide="ignore", invalid="ignore"):
+            calc = np.where(gdf[f"PT00_{y}"] > 0, gdf[f"PTC_{y}"] / gdf[f"PT00_{y}"], np.nan)
+        rtc = gdf[f"RTC_{y}"].where(gdf[f"PT00_{y}"] > 0)
+        age["rtc_vs_calc_maxdiff"][y] = float(np.nanmax(np.abs(calc - rtc)))
+
+    log(f"[pop] 列数={len(fields)}  年齢属性の列（接頭辞）={age['age_fields_sample']}")
+    log(f"[pop] 欠損のある数値列: {age['null_counts'] or 'なし'}")
+    for y in AGE_YEARS:
+        codes = list(age["hitoku_nonnull"][y].values())
+        log(f"[pop] {y} 秘匿: '*'（合算元）{codes.count('*')} / '@'（合算先）{codes.count('@')} / その他 {len(codes) - codes.count('*') - codes.count('@')}")
+    targets = {t for y in AGE_YEARS for t in age["gassan_nonnull"][y].values()}
+    outside = sorted(targets - set(gdf["MESH_ID"]))
+    age["gassan_outside"] = outside
+    log(f"[pop] 町外を指す合算先: {outside or 'なし'}")
+
+    gdf = gdf.set_crs(info["crs"], allow_override=True).to_crs("EPSG:4326")
+    return gdf, age
+
+
+def derive(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    out = gdf[["MESH_ID"] + [ptn(y) for y in YEARS] + ["geometry"]].copy()
+
+    # 高齢化率の集計用（秘匿で合算済みの値なので、メッシュ単位では出力しない）
+    for y in AGE_YEARS:
+        out[f"_P65_{y}"] = gdf[f"PTC_{y}"]
+        out[f"_PT00_{y}"] = gdf[f"PT00_{y}"]
+
+    p20, p70 = out[ptn(2020)], out[ptn(2070)]
+    out["ratio_2070"] = (p70 / p20).where(p20 > 0)
+
+    def classify(row) -> str:
+        if row[ptn(2070)] == 0:
+            return "zero"
+        r = row["ratio_2070"]
+        if r is None or (isinstance(r, float) and math.isnan(r)):
+            return "zero"  # 2020 年が 0（現データには無い）
+        if r < 0.25:
+            return "lt25"
+        if r < 0.50:
+            return "25to50"
+        if r < 0.75:
+            return "50to75"
+        return "ge75"
+
+    out["class"] = out.apply(classify, axis=1)
+
+    # 推計上0になる最初の年（0にならなければ null）
+    def first_zero(row):
+        for y in YEARS:
+            if row[ptn(y)] == 0:
+                return y
+        return None
+
+    out["zero_from"] = out.apply(first_zero, axis=1).astype("Int64")
+
+    rank = out[ptn(2020)].rank(ascending=False, method="first")
+    out["rank_2020"] = rank.astype(int)
+    out["top18"] = rank <= TOP_N
+    return out
+
+
+# ------------------------------------------------------------------ valleys
+def connected_components(gdf: gpd.GeoDataFrame) -> pd.Series:
+    """メッシュ格子の8近傍で連結成分を求める。"""
+    c = gdf.geometry.centroid if gdf.crs.is_projected else gdf.to_crs(PROJ_CRS).geometry.centroid.to_crs(gdf.crs)
+    rows = np.floor(c.y.to_numpy() / MESH_DLAT).astype(int)
+    cols = np.floor(c.x.to_numpy() / MESH_DLON).astype(int)
+    cell = {(r, q): i for i, (r, q) in enumerate(zip(rows, cols))}
+    if len(cell) != len(gdf):
+        sys.exit("格子位置が重複しています（メッシュ格子の計算を確認）")
+
+    parent = list(range(len(gdf)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for (r, q), i in cell.items():
+        for dr in (-1, 0, 1):
+            for dq in (-1, 0, 1):
+                j = cell.get((r + dr, q + dq))
+                if j is not None and j != i:
+                    a, b = find(i), find(j)
+                    if a != b:
+                        parent[a] = b
+    roots = [find(i) for i in range(len(gdf))]
+    return pd.Series(roots, index=gdf.index)
+
+
+def assign_valleys(out: gpd.GeoDataFrame) -> tuple[gpd.GeoDataFrame, pd.DataFrame, list[str], dict]:
+    """cluster（8近傍の連結成分）と valley（overrides ＞ regions ＞ 仮）を割り当てる。"""
+    roots = connected_components(out)
+    # 2020 年人口の多い成分から A01, A02 ... と番号をつける（同数ならメッシュ数、最小 MESH_ID）
+    tmp = pd.DataFrame({"root": roots, "pop": out[ptn(2020)], "mid": out["MESH_ID"]})
+    stats = tmp.groupby("root").agg(n=("pop", "size"), pop2020=("pop", "sum"), first=("mid", "min"))
+    stats = stats.sort_values(["pop2020", "n", "first"], ascending=[False, False, True])
+    names = {root: f"A{i + 1:02d}" for i, root in enumerate(stats.index)}
+    out["cluster"] = roots.map(names)
+    main_cluster = names[stats["n"].idxmax()]  # メッシュ数が最大の塊をメインとする
+    out["isolated"] = out["cluster"] != main_cluster
+
+    warnings: list[str] = []
+    info: dict = {"main_cluster": main_cluster, "regions_file": REGIONS.exists(), "outside": [], "multi": [], "region_names": []}
+
+    regions: dict[str, str] = {}
+    if REGIONS.exists():
+        reg = gpd.read_file(REGIONS)
+        if "valley" not in reg.columns:
+            sys.exit(f"{REGIONS.name} に属性 valley がありません")
+        if reg.crs is None:
+            reg = reg.set_crs("EPSG:4326")
+        reg["valley"] = reg["valley"].astype("string").str.strip()
+        empty = int((reg["valley"].isna() | (reg["valley"] == "")).sum())
+        if empty:
+            warnings.append(f"{REGIONS.name} に valley が空のポリゴンが {empty} 個（無視）")
+        reg = reg[reg["valley"].notna() & (reg["valley"] != "")].reset_index(drop=True)
+        info["region_names"] = sorted(reg["valley"].unique().tolist())
+        pts = gpd.GeoDataFrame({"MESH_ID": out["MESH_ID"].values}, geometry=out.to_crs(PROJ_CRS).geometry.centroid.values, crs=PROJ_CRS)
+        joined = gpd.sjoin(pts, reg[["valley", "geometry"]].to_crs(PROJ_CRS), predicate="within", how="left").sort_values("index_right")
+        for mid, g in joined.groupby("MESH_ID", sort=True):
+            vals = list(dict.fromkeys(g["valley"].dropna().tolist()))
+            if not vals:
+                info["outside"].append(mid)
+                continue
+            regions[mid] = vals[0]  # 複数のポリゴンに入る場合はファイル内で先のもの
+            if len(vals) > 1:
+                info["multi"].append((mid, vals))
+        log(f"[valley] {REGIONS.name}: ポリゴン {len(reg)} 個、谷 {info['region_names']}、割り当て {len(regions)} メッシュ")
+        if info["outside"]:
+            warnings.append(f"どのポリゴンにも入らないメッシュ {len(info['outside'])} 件: {info['outside']}")
+        if info["multi"]:
+            warnings.append(f"複数の谷のポリゴンに入るメッシュ {len(info['multi'])} 件（先のポリゴンを採用）: {info['multi']}")
+    else:
+        log(f"[valley] {REGIONS.name} がないので、valley は仮（cluster）のまま")
+
+    overrides: dict[str, str] = {}
+    if OVERRIDES.exists():
+        with OVERRIDES.open(encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                mid, val = (row.get("MESH_ID") or "").strip(), (row.get("valley") or "").strip()
+                if mid and val:
+                    overrides[mid] = val
+    unknown = sorted(set(overrides) - set(out["MESH_ID"]))
+    if unknown:
+        warnings.append(f"valley_overrides.csv に存在しない MESH_ID: {unknown}")
+
+    valley, source = [], []
+    for mid, c in zip(out["MESH_ID"], out["cluster"]):
+        if mid in overrides:
+            valley.append(overrides[mid]); source.append("override")
+        elif mid in regions:
+            valley.append(regions[mid]); source.append("region")
+        else:
+            valley.append(c); source.append("provisional")
+    out["valley"] = valley
+    out["valley_source"] = source
+
+    comp = (
+        out.groupby("cluster")
+        .agg(meshes=("MESH_ID", "size"), pop2020=(ptn(2020), "sum"), pop2070=(ptn(2070), "sum"))
+        .loc[[names[r] for r in stats.index]]
+    )
+    return out, comp, warnings, info
+
+
+# --------------------------------------------------------- rivers / stations
+def build_rivers() -> gpd.GeoDataFrame:
+    data = json.loads(OSM_JSON.read_text(encoding="utf-8"))
+    recs = []
+    for el in data["elements"]:
+        if el.get("type") != "way" or "geometry" not in el:
+            continue
+        coords = [(p["lon"], p["lat"]) for p in el["geometry"]]
+        if len(coords) < 2:
+            continue
+        tags = el.get("tags", {})
+        recs.append(
+            {
+                "osm_id": f"way/{el['id']}",
+                "waterway": tags.get("waterway"),
+                "name": tags.get("name"),
+                "geometry": LineString(coords),
+            }
+        )
+    gdf = gpd.GeoDataFrame(recs, geometry="geometry", crs="EPSG:4326")
+    log(f"[rivers] OSM way {len(gdf)} 本（river {int((gdf.waterway == 'river').sum())} / stream {int((gdf.waterway == 'stream').sum())}、名前あり {int(gdf.name.notna().sum())}）")
+    return gdf
+
+
+def build_stations() -> gpd.GeoDataFrame:
+    st = pyogrio.read_dataframe(N02_STATION, encoding="utf-8")
+    sel = st[(st["N02_004"] == "西武鉄道") & (st["N02_003"] == "西武秩父線") & (st["N02_005"].isin(["横瀬", "芦ヶ久保"]))].copy()
+    if len(sel) != 2:
+        sys.exit(f"N02 から横瀬駅・芦ヶ久保駅を特定できません（{len(sel)} 件）")
+    sel = sel.set_crs("EPSG:6668", allow_override=True)
+    # 駅は線（ホーム）なので、平面直角座標で中心を取り点にする
+    pts = sel.to_crs(PROJ_CRS).geometry.centroid.to_crs("EPSG:4326")
+    out = gpd.GeoDataFrame(
+        {
+            "name": sel["N02_005"] + "駅",
+            "line": sel["N02_003"],
+            "operator": sel["N02_004"],
+            "station_code": sel["N02_005c"],
+            "source": "国土数値情報 鉄道データ N02-25（CC BY 4.0）",
+        },
+        geometry=pts.values,
+        crs="EPSG:4326",
+    ).reset_index(drop=True)
+    log(f"[stations] {', '.join(out['name'])}")
+    return out
+
+
+# ------------------------------------------------------------------- outputs
+def aged_rate(g: pd.DataFrame) -> dict:
+    """65歳以上人口 / 総数（いずれも秘匿処理後の PTC・PT00 の合計）。2025年以降。"""
+    res = {}
+    for y in AGE_YEARS:
+        tot = float(g[f"_PT00_{y}"].sum())
+        res[str(y)] = float(g[f"_P65_{y}"].sum()) / tot if tot > 0 else None
+    return res
+
+
+def group_block(g: pd.DataFrame) -> dict:
+    return {
+        "meshes": int(len(g)),
+        "population": {str(y): float(g[ptn(y)].sum()) for y in YEARS},
+    }
+
+
+def summary(out: gpd.GeoDataFrame, info: dict) -> dict:
+    town = {str(y): float(out[ptn(y)].sum()) for y in YEARS}
+    valleys = {}
+    for v, g in out.groupby("valley"):
+        valleys[v] = group_block(g) | {"aged_65_rate": aged_rate(g), "sources": sorted(g["valley_source"].unique().tolist())}
+    iso = out[out["isolated"]]
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "years": YEARS,
+        "mesh_count": int(len(out)),
+        "town": {"population": town, "aged_65_rate": aged_rate(out)},
+        "valleys": valleys,
+        "clusters": {
+            "main": {"cluster": info["main_cluster"]} | group_block(out[~out["isolated"]]),
+            "isolated": {"clusters": sorted(iso["cluster"].unique().tolist())} | group_block(iso),
+        },
+        "top18": {
+            "mesh_ids": out.loc[out.top18].sort_values("rank_2020")["MESH_ID"].tolist(),
+            "population_2020": float(out.loc[out.top18, ptn(2020)].sum()),
+        },
+        "class_counts": {k: int((out["class"] == k).sum()) for k in CLASS_ORDER},
+        "class_labels": CLASS_LABEL,
+        "census_2025_preliminary": CENSUS_2025,
+        "notes": [
+            "人口は国土数値情報 250mメッシュ別将来推計人口（R6国政局推計、CC BY 4.0）の PTN_20XX（秘匿を除く総数）の合計。小数のまま保持",
+            "2020年は国勢調査に基づく値、2025年以降は推計値",
+            "valley は data/valley_overrides.csv ＞ data/valley_regions.geojson（メッシュ中心点が入るポリゴン）＞ 仮（cluster）の優先順で割り当て",
+            "cluster はメッシュ格子の8近傍の連結成分。isolated はメインの塊以外（離れた集落）",
+            "aged_65_rate は 65歳以上人口÷総数（2025年以降のみ。2020年は年齢属性なし）。秘匿のため近隣メッシュと合算された値を含むので、町全体・谷単位の集計値としてだけ使う",
+        ],
+    }
+
+
+def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, warnings: list[str], info: dict) -> str:
+    ref = gpd.read_file(REF)
+    ref["MESH_ID"] = ref["MESH_ID"].astype(str)
+    raw_ids, ref_ids = set(out.MESH_ID), set(ref.MESH_ID)
+    m = out.merge(ref.drop(columns="geometry"), on="MESH_ID", how="inner", suffixes=("", "_ref"))
+
+    L = []
+    L.append("# データ照合結果（validation.md）")
+    L.append("")
+    L.append(f"`scripts/build_data.py` が自動生成。生成日時（UTC）：{datetime.now(timezone.utc).isoformat(timespec='seconds')}")
+    L.append("")
+    L.append("## 1. メッシュの抽出")
+    L.append("")
+    L.append(f"- 入力：`{POP_ZIP.relative_to(ROOT)}`、条件 `SHICODE == \"{SHICODE}\"`（境界での切断・按分なし）")
+    L.append(f"- 抽出数：RAW {len(raw_ids)} 件 / 照合用 {len(ref_ids)} 件 / 共通 {len(raw_ids & ref_ids)} 件")
+    L.append(f"- RAW にだけある MESH_ID：{sorted(raw_ids - ref_ids) or 'なし'}")
+    L.append(f"- 照合用にだけある MESH_ID：{sorted(ref_ids - raw_ids) or 'なし'}")
+    L.append("")
+    L.append(f"## 2. 各年の人口（PTN_20XX）と照合用データの比較（許容誤差：差の絶対値 < {TOL:g}）")
+    L.append("")
+    L.append("| 年 | RAW合計 | 照合用合計 | RAW合計（四捨五入） | メッシュ単位の最大差 | 判定 |")
+    L.append("|---|---:|---:|---:|---:|:---:|")
+    all_ok = True
+    for y in YEARS:
+        d = float((m[ptn(y)] - m[f"{ptn(y)}_ref"]).abs().max())
+        ok = d < TOL
+        all_ok &= ok
+        L.append(f"| {y} | {out[ptn(y)].sum():.4f} | {ref[ptn(y)].sum():.4f} | {round(out[ptn(y)].sum()):,} | {d:.2e} | {'OK' if ok else 'NG'} |")
+    L.append("")
+    L.append(f"- 全メッシュ・全年で一致：{'はい' if all_ok and raw_ids == ref_ids else 'いいえ'}")
+    L.append("")
+    L.append("## 3. 維持率（PTN_2070 / PTN_2020）の分類")
+    L.append("")
+    L.append("区間は下限を含む（例：25〜50% は 0.25 ≤ r < 0.50）。PTN_2070 が 0 なら「2070年までに推計上0」。")
+    L.append("")
+    L.append("| 分類 | メッシュ数 |")
+    L.append("|---|---:|")
+    for k in CLASS_ORDER:
+        L.append(f"| {CLASS_LABEL[k]} | {int((out['class'] == k).sum())} |")
+    L.append(f"| 2020年が0（維持率を計算できない） | {int((out[ptn(2020)] == 0).sum())} |")
+    near = out.loc[out.ratio_2070.notna() & out.ratio_2070.apply(lambda r: any(abs(r - b) < 1e-6 for b in (0.25, 0.5, 0.75))), "MESH_ID"].tolist()
+    L.append("")
+    L.append(f"- 境界値（25%・50%・75%）ちょうどのメッシュ：{near or 'なし'}")
+    L.append("")
+    L.append("## 4. 上位18ブロック")
+    L.append("")
+    t = out.loc[out.top18].sort_values("rank_2020")
+    th = out.sort_values("rank_2020")
+    L.append(f"- 2020年人口の上位{TOP_N}メッシュの合計：{t[ptn(2020)].sum():.4f}（四捨五入 {round(t[ptn(2020)].sum()):,}）")
+    L.append(f"- 2070年の町全体：{out[ptn(2070)].sum():.4f}（四捨五入 {round(out[ptn(2070)].sum()):,}）")
+    L.append(f"- 18位と19位の2020年人口：{th.iloc[TOP_N - 1][ptn(2020)]:.4f} / {th.iloc[TOP_N][ptn(2020)]:.4f}（同順位なし）")
+    L.append("")
+    L.append("## 5. 推計上0になるメッシュ")
+    L.append("")
+    zf = out["zero_from"].dropna().astype(int)
+    L.append(f"- いずれかの年で推計上0：{len(zf)} メッシュ")
+    L.append("- 推計上0になる最初の年の内訳：" + "、".join(f"{y}年 {n}" for y, n in zf.value_counts().sort_index().items()))
+    back = [mid for mid, row in out.set_index("MESH_ID").iterrows() if any(row[ptn(a)] == 0 and row[ptn(b)] > 0 for a, b in zip(YEARS, YEARS[1:]))]
+    L.append(f"- 一度0になった後に再び0より大きくなるメッシュ：{back or 'なし'}")
+    drops = []
+    for _, row in out.iterrows():
+        if pd.isna(row["zero_from"]) or row["zero_from"] == 2020:
+            continue
+        prev = row[ptn(int(row["zero_from"]) - 5)]
+        drops.append(prev)
+    if drops:
+        L.append(f"- 0になる直前の年の人口：最小 {min(drops):.4f}、最大 {max(drops):.4f}、中央値 {float(np.median(drops)):.4f}")
+    L.append("")
+    L.append("## 6. 連結成分（cluster）と谷区分（valley）")
+    L.append("")
+    L.append(f"`cluster`：メッシュ格子の8近傍（辺または角で接する）の連結成分。2020年人口の多い順に A01, A02, … と命名。メッシュ数が最大の {info['main_cluster']} をメインの塊とし、それ以外を `isolated = true`（離れた集落）とする。")
+    L.append("")
+    L.append("| cluster | isolated | メッシュ数 | 2020年人口 | 2070年人口 |")
+    L.append("|---|---|---:|---:|---:|")
+    for k, r in comp.iterrows():
+        L.append(f"| {k} | {'false' if k == info['main_cluster'] else 'true'} | {int(r.meshes)} | {r.pop2020:.4f} | {r.pop2070:.4f} |")
+    L.append("")
+    L.append("`valley`：`data/valley_overrides.csv` ＞ `data/valley_regions.geojson`（メッシュ中心点が入るポリゴンの属性 valley）＞ 仮（cluster）の優先順。")
+    L.append("")
+    L.append(f"- valley_regions.geojson：{'あり（谷 ' + str(info['region_names']) + '）' if info['regions_file'] else 'なし（valley は仮のまま）'}")
+    if info["regions_file"]:
+        L.append(f"- どのポリゴンにも入らないメッシュ：{len(info['outside'])} 件 {info['outside'] or ''}")
+        L.append(f"- 複数の谷のポリゴンに入るメッシュ：{len(info['multi'])} 件 {info['multi'] or ''}")
+    for src in ("override", "region", "provisional"):
+        L.append(f"- valley_source = {src}：{int((out.valley_source == src).sum())} メッシュ")
+    L.append(f"- valley が空のメッシュ：{int(out.valley.isna().sum() + (out.valley == '').sum())}")
+    L.append(f"- valley の種類数：{out.valley.nunique()}（目標 4〜6）")
+    for w in warnings:
+        L.append(f"- ⚠ {w}")
+    L.append("")
+    L.append("## 7. 年齢属性")
+    L.append("")
+    L.append("Shapefile の列（20XX は 2025〜2070 の5年ごと。2020年は PTN_2020 のみで年齢属性なし）。定義はダウンロードページの「属性情報」による。")
+    L.append("")
+    L.append("| 列 | 内容 |")
+    L.append("|---|---|")
+    L.append("| HITOKU20XX | 秘匿記号（秘匿対象の合算先メッシュを示す記号） |")
+    L.append("| GASSAN20XX | 合算先メッシュ（秘匿対象の人口を加算する先のメッシュコード） |")
+    L.append("| PTN_20XX | 総数人口（秘匿なし）＝秘匿を除く総数 |")
+    L.append("| PT00_20XX | 総数人口 |")
+    L.append("| PT01_20XX〜PT20_20XX | 5歳階級別人口（0〜4歳 … 90〜94歳、95歳以上） |")
+    L.append("| PTA / PTB / PTC / PTD / PTE_20XX | 0〜14歳 / 15〜64歳 / 65歳以上 / 75歳以上 / 80歳以上 |")
+    L.append("| RTA / RTB / RTC / RTD / RTE_20XX | 上記の比率 |")
+    L.append("")
+    L.append("横瀬町160メッシュでの確認結果：")
+    L.append("")
+    L.append(f"- 数値列の欠損：{age['null_counts'] or 'なし'}")
+    L.append("- 秘匿処理：`HITOKU20XX` が `*` のメッシュは、PT00 と年齢属性がすべて0になり、人口は `GASSAN20XX` の示す `@` のメッシュに合算されている。PTN_20XX（秘匿なし）は秘匿の影響を受けない")
+    L.append(f"- 町外のメッシュを指す合算先：{age['gassan_outside'] or 'なし'}")
+    L.append("")
+    vmap = dict(zip(out.MESH_ID, out.valley))
+    L.append("| 年 | `*` 合算元 | `@` 合算先 | 合算が valley をまたぐ組 | Σ(PTN)−Σ(PT00) | 最大差 PTN−PT00 | 最大差 5歳階級の和−PT00 | 最大差 PTA+PTB+PTC−PT00 | 最大差 RTC−PTC/PT00 |")
+    L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for y in AGE_YEARS:
+        codes = list(age["hitoku_nonnull"][y].values())
+        cross = sum(1 for src, dst in age["gassan_nonnull"][y].items() if vmap.get(src) != vmap.get(dst))
+        L.append(f"| {y} | {codes.count('*')} | {codes.count('@')} | {cross} | {age['sum_ptn_minus_pt00'][y]:.4f} | {age['ptn_vs_pt00_maxdiff'][y]:.2e} | {age['agegroup_sum_maxdiff'][y]:.2e} | {age['abc_sum_maxdiff'][y]:.2e} | {age['rtc_vs_calc_maxdiff'][y]:.2e} |")
+    L.append("")
+    L.append("秘匿メッシュの一覧（年ごと、`MESH_ID→合算先`）：")
+    L.append("")
+    for y in AGE_YEARS:
+        pairs = ", ".join(f"{a}→{b}" for a, b in sorted(age["gassan_nonnull"][y].items()))
+        recv = ", ".join(sorted(m for m, c in age["hitoku_nonnull"][y].items() if c == "@"))
+        L.append(f"- {y}：`*` {pairs} ／ `@` {recv}")
+    L.append("")
+    L.append("- 高齢化率はメッシュ単位では出力しない。`summary.json` の `aged_65_rate`（町全体・谷ごと、2025年以降）＝ Σ PTC_20XX ÷ Σ PT00_20XX")
+    L.append("- 合算が谷をまたぐ組がある年は、谷ごとの高齢化率にその分の誤差が入る（町全体には影響しない）")
+    L.append("")
+    L.append("## 8. 実行ログ")
+    L.append("")
+    L.append("```")
+    L.extend(log_lines)
+    L.append("```")
+    L.append("")
+    return "\n".join(L)
+
+
+def write_geojson(gdf: gpd.GeoDataFrame, path: Path, precision: int) -> None:
+    if path.exists():
+        path.unlink()
+    pyogrio.write_dataframe(gdf, path, driver="GeoJSON", layer_options={"COORDINATE_PRECISION": precision, "RFC7946": "YES"})
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    pop, age = load_population()
+    out = derive(pop)
+    out, comp, warnings, info = assign_valleys(out)
+    for w in warnings:
+        log(f"[valley] ⚠ {w}")
+
+    rivers = build_rivers()
+    stations = build_stations()
+
+    cols = (
+        ["MESH_ID"]
+        + [ptn(y) for y in YEARS]
+        + ["ratio_2070", "class", "zero_from", "rank_2020", "top18", "cluster", "isolated", "valley", "valley_source", "geometry"]
+    )
+    mesh = out[cols].sort_values("MESH_ID").reset_index(drop=True)
+    write_geojson(mesh, OUT / "yokoze_mesh.geojson", 8)
+    mesh.to_parquet(OUT / "yokoze_mesh.parquet")
+    write_geojson(rivers, OUT / "rivers.geojson", 6)
+    write_geojson(stations, OUT / "stations.geojson", 6)
+    (OUT / "summary.json").write_text(json.dumps(summary(out, info), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    log(f"[out] {', '.join(sorted([p.name for p in OUT.iterdir() if p.is_file() and not p.name.startswith('.') and p.name != 'validation.md'] + ['validation.md']))}")
+    (OUT / "validation.md").write_text(validate(out, age, comp, warnings, info), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

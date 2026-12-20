@@ -1,0 +1,9 @@
+{
+"type": "FeatureCollection",
+"name": "stations",
+"xy_coordinate_resolution": 1e-06,
+"features": [
+{ "type": "Feature", "properties": { "name": "横瀬駅", "line": "西武秩父線", "operator": "西武鉄道", "station_code": "002778", "source": "国土数値情報 鉄道データ N02-25（CC BY 4.0）" }, "geometry": { "type": "Point", "coordinates": [ 139.098275, 35.9845 ] } },
+{ "type": "Feature", "properties": { "name": "芦ヶ久保駅", "line": "西武秩父線", "operator": "西武鉄道", "station_code": "002791", "source": "国土数値情報 鉄道データ N02-25（CC BY 4.0）" }, "geometry": { "type": "Point", "coordinates": [ 139.136, 35.976405 ] } }
+]
+}
