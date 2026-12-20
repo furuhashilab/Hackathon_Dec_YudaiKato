@@ -17,16 +17,31 @@
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
 
+<section class="legend" aria-labelledby="legendTitle">
+  <h2 class="legend-title" id="legendTitle">2070年までの維持率</h2>
+  <p class="legend-note">色はメッシュごとに固定（年では変わりません）。高さ＝選択した年の人口</p>
+  <ul class="legend-items" id="legendItems"></ul>
+  <ul class="legend-items legend-lines">
+    <li><span class="line-sample line-shadow" aria-hidden="true"></span>2020年の高さ（半透明）</li>
+    <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
+    <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
+    <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
+  </ul>
+</section>
+
 <section class="controls" aria-label="年の選択">
   <div class="stat">
     <span class="stat-year" id="statYear">2020年</span>
     <span class="stat-pop" id="statPop">–</span>
     <span class="stat-diff" id="statDiff"></span>
   </div>
+  <div class="slider-row">
+  <button type="button" class="play-button" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生">▶</button>
   <div class="slider-wrap">
     <input type="range" id="yearSlider" min="0" max="10" step="1" value="0" list="yearTicks" aria-label="年">
     <datalist id="yearTicks"></datalist>
     <div class="tick-labels" id="tickLabels" aria-hidden="true"></div>
+  </div>
   </div>
 </section>
 

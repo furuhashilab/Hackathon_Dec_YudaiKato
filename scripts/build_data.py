@@ -252,7 +252,12 @@ def load_areas() -> gpd.GeoDataFrame:
     b["census_2020_households"] = b["SETAI"].astype(int)
     for _, r in b.iterrows():
         log(f"[area] {r.KEY_CODE} {r.area_src} → {r.area}（国勢調査2020 人口 {r.census_2020_population:,}、世帯 {r.census_2020_households:,}）")
-    return b[["KEY_CODE", "area", "area_src", "census_2020_population", "census_2020_households", "geometry"]].to_crs("EPSG:4326")
+    # 地図のラベル位置（ポリゴンの内側に必ず入る点）。平面直角座標で求めて経緯度に戻す
+    label = b.to_crs(PROJ_CRS).geometry.representative_point().to_crs("EPSG:4326")
+    b["label_lon"] = label.x.round(6)
+    b["label_lat"] = label.y.round(6)
+    cols = ["KEY_CODE", "area", "area_src", "census_2020_population", "census_2020_households", "label_lon", "label_lat", "geometry"]
+    return b[cols].to_crs("EPSG:4326")
 
 
 def assign_areas(out: gpd.GeoDataFrame, areas: gpd.GeoDataFrame) -> tuple[gpd.GeoDataFrame, dict]:
@@ -505,7 +510,7 @@ def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, a
     L.append(f"- 中心点がどの大字にも入らず、最寄りの大字に割り当てたメッシュ：{len(area_info['nearest'])} 件")
     for mid, src, dist in area_info["nearest"]:
         L.append(f"  - {mid} → {src}（{AREA_LABEL[src]}）、大字の境界までの距離 {dist:.1f} m")
-    L.append(f"- area が空のメッシュ：{int(out.area.isna().sum())}")
+    L.append(f"- area が空のメッシュ：{int(out["area"].isna().sum())}")
     L.append(f"- 国勢調査2020 の2大字の人口合計：{area_info['census_total']:,}人 ／ メッシュの PTN_2020 合計：{area_info['mesh_total_2020']:.4f}（四捨五入 {round(area_info['mesh_total_2020']):,}）→ {'一致' if area_info['census_match'] else '不一致'}")
     L.append("- 大字ごとの国勢調査の人口とメッシュの合計は、メッシュが大字の境界をまたぐため一致しない（中心点で割り当てているため）")
     L.append("")
@@ -529,7 +534,7 @@ def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, a
     L.append("- 秘匿処理：`HITOKU20XX` が `*` のメッシュは、PT00 と年齢属性がすべて0になり、人口は `GASSAN20XX` の示す `@` のメッシュに合算されている。PTN_20XX（秘匿なし）は秘匿の影響を受けない")
     L.append(f"- 町外のメッシュを指す合算先：{age['gassan_outside'] or 'なし'}")
     L.append("")
-    vmap = dict(zip(out.MESH_ID, out.area))
+    vmap = dict(zip(out["MESH_ID"], out["area"]))
     L.append("| 年 | `*` 合算元 | `@` 合算先 | 合算が area をまたぐ組 | Σ(PTN)−Σ(PT00) | 最大差 PTN−PT00 | 最大差 5歳階級の和−PT00 | 最大差 PTA+PTB+PTC−PT00 | 最大差 RTC−PTC/PT00 |")
     L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for y in AGE_YEARS:

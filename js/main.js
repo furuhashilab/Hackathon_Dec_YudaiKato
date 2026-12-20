@@ -1,9 +1,11 @@
 // 地図の初期化と状態管理
-import { addDataLayers, setYear } from "./layers.js";
+import { addAreaLabels, addDataLayers, CLASSES, setYear } from "./layers.js";
 import { initYearSlider } from "./controls.js";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
+  areas: "./data/processed/areas.geojson",
+  rivers: "./data/processed/rivers.geojson",
   summary: "./data/processed/summary.json",
 };
 
@@ -24,7 +26,7 @@ const PALE_STYLE = {
 
 const INITIAL_PITCH = 55;
 
-const state = { year: 2020, mesh: null, summary: null };
+const state = { year: 2020, mesh: null, areas: null, rivers: null, summary: null };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 
@@ -39,6 +41,14 @@ function renderStat() {
     state.year === 2020 ? "" : `2020年比 ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(1)}%`;
 }
 
+// 凡例：分類ごとのメッシュ数は summary.json の class_counts
+function renderLegend() {
+  const { class_labels: labels, class_counts: counts } = state.summary;
+  document.getElementById("legendItems").innerHTML = CLASSES.map(
+    (c) => `<li><span class="swatch swatch-${c}" aria-hidden="true"></span>${labels[c]}<span class="legend-count">${counts[c]}</span></li>`,
+  ).join("");
+}
+
 function meshBounds(fc) {
   let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const f of fc.features) {
@@ -50,13 +60,16 @@ function meshBounds(fc) {
 }
 
 async function main() {
-  const [mesh, summary] = await Promise.all([
-    fetch(DATA.mesh).then((r) => r.json()),
-    fetch(DATA.summary).then((r) => r.json()),
-  ]);
-  state.mesh = mesh;
-  state.summary = summary;
+  const [mesh, areas, rivers, summary] = await Promise.all(
+    [DATA.mesh, DATA.areas, DATA.rivers, DATA.summary].map((url) =>
+      fetch(url).then((r) => {
+        if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+        return r.json();
+      })),
+  );
+  Object.assign(state, { mesh, areas, rivers, summary });
   renderStat();
+  renderLegend();
 
   const map = new maplibregl.Map({
     container: "map",
@@ -72,14 +85,15 @@ async function main() {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   window.yokozeMap = map; // デバッグ用
 
-  map.on("style.load", () => addDataLayers(map, { mesh: state.mesh, year: state.year }));
+  map.on("style.load", () => addDataLayers(map, state));
+  addAreaLabels(map, areas);
 
   initYearSlider({
     years: summary.years,
     initialYear: state.year,
-    onChange: (year) => {
+    onChange: (year, duration) => {
       state.year = year;
-      setYear(map, year);
+      setYear(map, year, duration);
       renderStat();
     },
   });
