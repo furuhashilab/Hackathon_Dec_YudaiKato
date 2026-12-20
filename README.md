@@ -5,7 +5,7 @@
 横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、流域（谷）の単位で読み解くWebマップです。
 12月 YOKOZE Atlas ハッカソン by MORIGAWA の成果物です。
 
-- 公開URL：https://furuhashilab.github.io/Hackathon_Dec_YudaiKato/
+- 公開URL：<https://furuhashilab.github.io/Hackathon_Dec_YudaiKato/>（GitHub Pages、main の /(root)、2026-12-20 公開）
 - 仕様：[docs/SPEC.md](docs/SPEC.md)
 
 > 🚧 作成中（2026-12-20）。スクリーンショット、加工内容の詳細、注意事項は後で追記します。
