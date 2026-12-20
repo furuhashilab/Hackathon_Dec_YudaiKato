@@ -28,7 +28,14 @@
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
 
 <section class="legend" aria-labelledby="legendTitle">
-  <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
+  <div class="legend-head">
+    <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
+    <div class="color-switch" role="group" aria-label="色の意味">
+      <span class="color-switch-label">色：</span>
+      <button type="button" data-color-mode="rate" aria-pressed="true">維持率</button>
+      <button type="button" data-color-mode="pop" aria-pressed="false">人口</button>
+    </div>
+  </div>
   <div class="legend-body" id="legendBody">
   <div class="legend-rate">
     <h2 class="legend-title" id="legendTitle">色＝2070年までにどれだけ残るか</h2>
@@ -43,7 +50,7 @@
     <ul class="legend-items" id="popLegendItems"></ul>
   </div>
   <ul class="legend-items legend-lines">
-    <li class="rate-only"><span class="line-sample line-shadow" aria-hidden="true"></span>2020年から減った分（半透明）</li>
+    <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span></li>
     <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
     <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
     <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
@@ -80,7 +87,7 @@
   </div>
   <div class="control-row">
     <button type="button" class="chip-button chip-wrap" id="top18Button" aria-pressed="false"><span class="nowrap">2070年の町＝</span><span class="nowrap">今の18ブロック分</span></button>
-    <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る（人口で色分け）</button>
+    <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る</button>
     <button type="button" class="chip-button panel-open" id="panelOpen" aria-controls="panel" aria-expanded="false">グラフと詳細</button>
   </div>
   <p class="top18-message" id="top18Message" aria-live="polite" hidden></p>

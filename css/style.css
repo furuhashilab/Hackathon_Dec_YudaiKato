@@ -18,7 +18,7 @@
 
   /* 地図の線・影 */
   /* 2020年から減った分は、その柱の維持率の色を半透明にして描く（灰色の「推計上0」と区別するため） */
-  --shadow-2020-opacity: 0.2;
+  --shadow-2020-opacity: 0.3;
   --shadow-cap: #333333;    /* 2020年の高さの位置の細い線 */
   --zero-line: #4d4d4d;     /* 推計上0の点線 */
   --river: #3d8fd1;
@@ -137,11 +137,8 @@ body.is-presenting .controls { right: 16px; }
 
 /* 真上から見る／斜めから見る（PC は地図右上のコントロール、スマホは下部パネル） */
 .view-toggle-ctrl .view-toggle-btn {
-  display: flex; flex-direction: column; align-items: center; width: auto; height: auto; min-width: 29px; padding: 4px 8px;
-  font: inherit; font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; color: #1f2933;
+  width: auto; min-width: 29px; padding: 0 8px; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; color: #1f2933;
 }
-.view-sub { font-size: 10.5px; font-weight: 400; }
-.view-toggle-sheet { flex-direction: column; align-items: center; line-height: 1.25; padding-top: 3px; padding-bottom: 3px; }
 .view-toggle-ctrl .view-toggle-btn[aria-pressed="true"] { background: var(--ink); color: var(--page-bg); }
 .view-toggle-sheet { display: none; }
 .view-toggle-sheet[aria-pressed="true"] { background: var(--ink); color: var(--page-bg); border-color: var(--ink); }
@@ -236,7 +233,26 @@ body.is-presenting .controls { right: 16px; }
 /* 凡例の切り替え：真上（is-pop）は人口、斜めは維持率 */
 .legend-pop { display: none; }
 .legend.is-pop .legend-pop { display: block; }
-.legend.is-pop .legend-rate, .legend.is-pop .rate-only { display: none; }
+.legend.is-pop .legend-rate { display: none; }
+.legend.is-top .tilt-only { display: none; }
+.legend .pop-text, .legend.is-pop .rate-text { display: none; }
+.legend.is-pop .pop-text { display: inline; }
+.legend.is-pop .line-shadow {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pop-1) 60%, transparent), color-mix(in srgb, var(--pop-3) 40%, transparent), color-mix(in srgb, var(--pop-5) 30%, transparent));
+}
+
+/* 色の意味の切り替え（凡例の一番上。スマホでは閉じた「凡例」ボタンの横にも見える） */
+.legend-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.color-switch { display: inline-flex; align-items: center; font-size: 12px; }
+.color-switch-label { margin-right: 4px; font-weight: 700; }
+.color-switch button {
+  min-height: 28px; padding: 0 10px; border: 1px solid rgba(0, 0, 0, 0.25); background: #fff; color: var(--ink);
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.color-switch button:first-of-type { border-radius: 999px 0 0 999px; }
+.color-switch button:last-of-type { border-radius: 0 999px 999px 0; border-left: 0; }
+.color-switch button[aria-pressed="true"] { background: var(--ink); color: var(--page-bg); border-color: var(--ink); }
+.color-switch button:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 1px; }
 .line-sample { width: 18px; height: 0; flex: none; border-top: 2px solid; }
 .line-shadow {
   height: 10px; border: 0; border-top: 2px solid var(--shadow-cap);
@@ -303,10 +319,16 @@ body.is-presenting .controls { right: 16px; }
     font: inherit; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); cursor: pointer;
   }
   .legend-toggle::after { content: "▾"; }
-  .legend.is-open .legend-toggle { margin-bottom: 6px; box-shadow: none; }
+  .legend.is-open .legend-toggle { box-shadow: none; }
+  .legend-head { margin-bottom: 0; }
+  .legend.is-open .legend-head { margin-bottom: 6px; }
+  /* 閉じた状態でも「凡例」ボタンの横で色を切り替えられる */
+  .legend:not(.is-open) .color-switch { padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
+  .color-switch { font-size: 11.5px; }
+  .color-switch button { min-height: 28px; padding: 0 9px; }
   .legend.is-open .legend-toggle::after { content: "▴"; }
   .view-toggle-ctrl { display: none !important; }
-  .view-toggle-sheet { display: inline-flex; }
+  .view-toggle-sheet { display: inline-block; }
   .control-row { flex-wrap: wrap; }
   .legend-sub, .legend-lines { display: none; }
   .legend-title { font-size: 11.5px; white-space: nowrap; }
@@ -357,3 +379,5 @@ html.theme-dark .maplibregl-ctrl-attrib a { color: var(--ink-sub); }
 html.theme-dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
 html.theme-dark .view-toggle-ctrl .view-toggle-btn { color: var(--ink); }
 html.theme-dark .view-toggle-ctrl .view-toggle-btn[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }
+html.theme-dark .color-switch button { background: #2a2e35; color: var(--ink); border-color: rgba(255, 255, 255, 0.2); }
+html.theme-dark .color-switch button[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }

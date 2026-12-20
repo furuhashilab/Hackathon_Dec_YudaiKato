@@ -1,5 +1,5 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setTop18, setZeroYear } from "./layers.js";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js";
 import { initYearSlider } from "./controls.js";
 import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js";
 import { renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js";
@@ -21,7 +21,7 @@ const THEME = new URLSearchParams(location.search).get("theme") === "dark" ? "da
 document.documentElement.classList.toggle("theme-dark", THEME === "dark");
 const MOBILE = window.matchMedia("(max-width: 767px)");
 
-const state = { viewTop: false, year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
+const state = { viewTop: false, colorMode: "rate", year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
@@ -67,17 +67,33 @@ function renderPopLegend() {
   $("popLegendYear").textContent = `${state.year}年`;
 }
 
-/** 見方（真上＝人口で色分け／斜め＝維持率で色分け）を地図・凡例・ボタンにそろえる */
-function applyViewMode(map, top) {
+/** 見る角度（真上／斜め）：2020年の影と枠の表示と、角度ボタンの表示だけを変える（色は変えない） */
+function applyTilt(map, top) {
   state.viewTop = top;
-  setColorMode(map, top ? "pop" : "rate");
-  document.querySelector(".legend").classList.toggle("is-pop", top);
+  setShadowVisible(map, !top);
+  document.querySelector(".legend").classList.toggle("is-top", top);
   for (const b of document.querySelectorAll("[data-view-toggle]")) {
-    b.innerHTML = top
-      ? '<span class="nowrap">斜めから見る</span><span class="nowrap view-sub">（維持率で色分け）</span>'
-      : '<span class="nowrap">真上から見る</span><span class="nowrap view-sub">（人口で色分け）</span>';
+    b.textContent = top ? "斜めから見る" : "真上から見る";
     b.setAttribute("aria-pressed", String(top));
   }
+}
+
+/** 色の意味（rate＝維持率／pop＝人口）：地図の色・影の色・凡例・切り替えボタンをそろえる */
+function applyColorMode(map, mode) {
+  state.colorMode = mode;
+  setColorMode(map, mode);
+  document.querySelector(".legend").classList.toggle("is-pop", mode === "pop");
+  for (const b of document.querySelectorAll("[data-color-mode]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.colorMode === mode));
+  }
+}
+
+function initColorSwitch(map) {
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-color-mode]");
+    if (b && b.dataset.colorMode !== state.colorMode) applyColorMode(map, b.dataset.colorMode);
+  });
+  applyColorMode(map, state.colorMode);
 }
 
 const pctText = (to, from) => {
@@ -104,7 +120,7 @@ class ViewToggleControl {
   onAdd() {
     this._el = document.createElement("div");
     this._el.className = "maplibregl-ctrl maplibregl-ctrl-group view-toggle-ctrl";
-    this._el.innerHTML = '<button type="button" class="view-toggle-btn" data-view-toggle aria-pressed="false">真上から見る（人口で色分け）</button>';
+    this._el.innerHTML = '<button type="button" class="view-toggle-btn" data-view-toggle aria-pressed="false">真上から見る</button>';
     return this._el;
   }
   onRemove() {
@@ -175,16 +191,16 @@ function topCamera(map, mesh) {
 
 function initViewToggle(map, mesh) {
   let tilted = null; // 真上に切り替える前の視点（戻すときに使う）
-  // 見方は地図の傾きで決める（手で傾けたときも維持率の色に戻る）
-  const update = () => applyViewMode(map, map.getPitch() < TOP_PITCH);
+  // 傾きで決まるのは影と枠の表示だけ（手で傾けたときも同じ判定）
+  const update = () => applyTilt(map, map.getPitch() < TOP_PITCH);
   document.addEventListener("click", (e) => {
     if (!e.target.closest("[data-view-toggle]")) return;
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TOP_VIEW_MS;
     if (map.getPitch() < TOP_PITCH) {
-      applyViewMode(map, false); // 傾け始めと同時に維持率の色へ
+      applyTilt(map, false); // 傾け始めと同時に影と枠を戻す
       map.easeTo({ ...(tilted ?? { pitch: INITIAL_PITCH }), duration });
     } else {
-      applyViewMode(map, true); // 真上へ動き始めと同時に人口の色へ
+      applyTilt(map, true); // 真上へ動き始めと同時に影と枠を消す
       tilted = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
       map.easeTo({ ...(topCamera(map, mesh) ?? {}), pitch: 0, bearing: 0, duration });
     }
@@ -373,6 +389,7 @@ async function main() {
   initPresentMode(map);
   initTooltip(map);
   initViewToggle(map, mesh);
+  initColorSwitch(map);
 
   map.on("click", (e) => {
     const props = meshAt(map, e.point);

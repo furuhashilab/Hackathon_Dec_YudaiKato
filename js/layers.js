@@ -10,8 +10,10 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 export const CLASSES = ["ge75", "50to75", "25to50", "lt25", "zero"];
 
-// 色分けの見方：rate＝2070年までの維持率（斜め、メッシュごとに固定）／pop＝選択した年の人口（真上）
+// 色の意味：rate＝2070年までの維持率（メッシュごとに固定）／pop＝選択した年の人口。凡例の切り替えで選ぶ
 let colorMode = "rate";
+// 2020年の影と枠を出すか（斜めのとき出す。真上＝傾き5°未満では出さない）
+let shadowVisible = true;
 
 // 人口の区切り（全年共通の固定）。0 は「推計上0」として維持率と同じ灰色
 export const POP_BREAKS = [5, 20, 50, 100];
@@ -48,12 +50,16 @@ let meshFeatures = [];
 const POP = ["coalesce", ["feature-state", "pop"], ["get", "PTN_2020"]];
 
 // 選択した年（ドラッグ中は補間した値）の人口による色。feature-state の pop を使うので、年を動かしても式は差し替えない
-function popColorExpr() {
-  const step = ["step", POP, cssVar("--pop-1")];
+function popColorExpr(value = POP) {
+  const step = ["step", value, cssVar("--pop-1")];
   POP_BREAKS.forEach((b, i) => step.push(b, cssVar(`--pop-${i + 2}`)));
-  return ["case", ["<=", POP, 0], cssVar("--class-zero"), step];
+  return ["case", ["<=", value, 0], cssVar("--class-zero"), step];
 }
 const colorExpr = () => (colorMode === "pop" ? popColorExpr() : classColorExpr());
+// 2020年の影の色：維持率モードは維持率の色、人口モードは「その柱の2020年の人口の区分の色」（年を動かしても変わらない）
+const shadowColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : classColorExpr());
+// 5人未満の輪郭は「真上 × 人口」のときだけ
+const outlineVisibility = () => (colorMode === "pop" && !shadowVisible ? "visible" : "none");
 function heightExpr() {
   return ["*", POP, HEIGHT_PER_PERSON];
 }
@@ -176,7 +182,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       },
     });
   }
-  const shadowVisibility = colorMode === "pop" ? "none" : "visible"; // 真上（人口で色分け）では影と2020年の枠を出さない
+  const shadowVisibility = shadowVisible ? "visible" : "none"; // 真上では影と2020年の枠を出さない
   if (!map.getLayer("mesh-shadow")) {
     map.addLayer({
       id: "mesh-shadow",
@@ -184,7 +190,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       source: "mesh",
       layout: { visibility: shadowVisibility },
       paint: {
-        "fill-extrusion-color": classColorExpr(), // その柱の維持率の色を半透明に
+        "fill-extrusion-color": shadowColorExpr(), // 維持率の色、または2020年の人口の色を半透明に
         "fill-extrusion-height": shadowHeightExpr(),
         "fill-extrusion-base": shadowBaseExpr(),
         "fill-extrusion-opacity": cssNumVar("--shadow-2020-opacity", 0.2),
@@ -207,14 +213,14 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       },
     });
   }
-  // 真上のときだけ：「5人未満」（淡い黄色）のメッシュに、凡例の色見本と同じ薄い輪郭。
-  // 真上から見ると柱の上面と地面の輪郭が重なる。feature-state の人口で判定するので年を動かしても式は変えない
+  // 「真上 × 人口」のとき：「5人未満」（淡い黄色）のメッシュに、凡例の色見本と同じ薄い輪郭（地面の線。真上では柱の上面と重なる）。
+  // feature-state の人口で判定するので年を動かしても式は変えない
   if (!map.getLayer("mesh-pop-outline")) {
     map.addLayer({
       id: "mesh-pop-outline",
       type: "line",
       source: "mesh",
-      layout: { visibility: colorMode === "pop" ? "visible" : "none" },
+      layout: { visibility: outlineVisibility() },
       paint: {
         "line-color": cssVar("--swatch-border"),
         "line-width": 1,
@@ -302,17 +308,24 @@ export function setPosition(map, years, pos) {
   applyPosition(map);
 }
 
-/** 色分けの見方を切り替える（真上／斜めの切り替え時に1回だけ呼ぶ） */
+/** 色の意味（rate＝維持率／pop＝人口）を切り替える。切り替えたときに1回だけ呼ぶ（年を動かしても式は変えない） */
 export function setColorMode(map, mode) {
   if (mode === colorMode) return;
   colorMode = mode;
   for (const id of ["mesh-columns", "mesh-columns-dim"]) {
     if (map.getLayer(id)) map.setPaintProperty(id, "fill-extrusion-color", colorExpr());
   }
+  if (map.getLayer("mesh-shadow")) map.setPaintProperty("mesh-shadow", "fill-extrusion-color", shadowColorExpr());
+  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
+}
+
+/** 2020年の影と枠の表示（斜め＝表示、真上＝非表示） */
+export function setShadowVisible(map, visible) {
+  shadowVisible = visible;
   for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", mode === "pop" ? "none" : "visible");
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
-  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", mode === "pop" ? "visible" : "none");
+  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
 }
 
 /** 「選択した年に推計上0」の点線を、表示中の5年に合わせる */
