@@ -3,7 +3,7 @@ export const HEIGHT_PER_PERSON = 4; // m／人。全時点で同じスケール
 export const SLIDER_ANIMATION_MS = 500; // 年を変えたときに柱の高さが変わる時間
 
 const DATA_ATTRIBUTION =
-  '人口：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-mesh250r6.html" target="_blank" rel="noopener">国土数値情報 250mメッシュ別将来推計人口（R6国政局推計）</a>（CC BY 4.0）を加工 ／ 地区：<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データを加工して作成</a>';
+  '<a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報（将来推計人口・鉄道）</a>（CC BY 4.0）・<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データ</a>を加工して作成';
 const RIVER_ATTRIBUTION =
   '河川：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）';
 
