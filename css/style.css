@@ -335,3 +335,5 @@ html.theme-dark a { color: #9cc3ff; }
 html.theme-dark .maplibregl-ctrl-attrib, html.theme-dark .maplibregl-ctrl-group { background: rgba(31, 34, 39, 0.85); color: var(--ink-sub); }
 html.theme-dark .maplibregl-ctrl-attrib a { color: var(--ink-sub); }
 html.theme-dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+html.theme-dark .view-toggle-ctrl .view-toggle-btn { color: var(--ink); }
+html.theme-dark .view-toggle-ctrl .view-toggle-btn[aria-pressed="true"] { background: var(--ink); color: #1b1d21; }
