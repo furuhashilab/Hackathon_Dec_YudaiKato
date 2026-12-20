@@ -42,7 +42,7 @@ function zeroFilter(year) {
   return ["==", ["get", `PTN_${year}`], 0];
 }
 
-export function addDataLayers(map, { mesh, areas, rivers, year }) {
+export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = null, top18 = false }) {
   if (Object.keys(weights).length === 0) weights = { [year]: 1 };
 
   if (!map.getSource("areas")) map.addSource("areas", { type: "geojson", data: areas });
@@ -107,6 +107,51 @@ export function addDataLayers(map, { mesh, areas, rivers, year }) {
       paint: { "line-color": cssVar("--zero-line"), "line-width": 1.5, "line-dasharray": [1.5, 1.5] },
     });
   }
+  // クリックの受け皿（見えない面）。選択年に0で柱の無いメッシュもクリックできるようにする
+  if (!map.getLayer("mesh-hit")) {
+    map.addLayer({ id: "mesh-hit", type: "fill", source: "mesh", paint: { "fill-color": "#000", "fill-opacity": 0 } });
+  }
+  if (!map.getLayer("mesh-top18")) {
+    map.addLayer({
+      id: "mesh-top18",
+      type: "line",
+      source: "mesh",
+      filter: ["==", ["get", "top18"], true],
+      layout: { visibility: top18 ? "visible" : "none", "line-join": "round" },
+      paint: { "line-color": cssVar("--top18"), "line-width": 3.5 },
+    });
+  }
+  if (!map.getLayer("mesh-selected")) {
+    map.addLayer({
+      id: "mesh-selected",
+      type: "line",
+      source: "mesh",
+      filter: ["==", ["get", "MESH_ID"], selectedId ?? ""],
+      paint: { "line-color": cssVar("--selected"), "line-width": 3 },
+    });
+  }
+}
+
+export function setTop18(map, on) {
+  if (map.getLayer("mesh-top18")) map.setLayoutProperty("mesh-top18", "visibility", on ? "visible" : "none");
+  // 強調中は、上位18以外の柱を薄くする
+  if (map.getLayer("mesh-columns")) {
+    map.setPaintProperty("mesh-columns", "fill-extrusion-opacity", 0.92);
+    map.setPaintProperty("mesh-columns", "fill-extrusion-color", on
+      ? ["case", ["==", ["get", "top18"], true], classColorExpr(), cssVar("--dimmed")]
+      : classColorExpr());
+  }
+}
+
+export function setSelected(map, meshId) {
+  if (map.getLayer("mesh-selected")) map.setFilter("mesh-selected", ["==", ["get", "MESH_ID"], meshId ?? ""]);
+}
+
+/** クリック位置のメッシュの属性（柱、なければ地面の面）。無ければ null */
+export function meshAt(map, point) {
+  const layers = ["mesh-columns", "mesh-hit"].filter((id) => map.getLayer(id));
+  const hit = map.queryRenderedFeatures(point, { layers })[0];
+  return hit ? hit.properties : null;
 }
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -144,6 +189,18 @@ export function setYear(map, year, duration = SLIDER_ANIMATION_MS) {
     frame = t < 1 ? requestAnimationFrame(step) : null;
   };
   frame = requestAnimationFrame(step);
+}
+
+// 駅のラベル（HTML マーカー。地区のラベルと同じ理由）
+export function addStationLabels(map, stations) {
+  return stations.features.map((f) => {
+    const el = document.createElement("div");
+    el.className = "station-label";
+    el.innerHTML = `<span class="station-dot" aria-hidden="true"></span>${f.properties.name}`;
+    return new maplibregl.Marker({ element: el, anchor: "left", offset: [-5, 0] })
+      .setLngLat(f.geometry.coordinates)
+      .addTo(map);
+  });
 }
 
 // 地区（大字）のラベル。背景地図にグリフ（フォント）がないため、地図の文字ではなく HTML のマーカーで出す

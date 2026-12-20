@@ -12,6 +12,19 @@
   --zero-line: #6b6b6b;     /* 推計上0の点線 */
   --river: #3d8fd1;
   --area-line: #5b4a7a;     /* 地区（大字）の境界 */
+  --top18: #ffd400;         /* 上位18ブロックの強調枠 */
+  --selected: #111111;      /* 選択メッシュの枠 */
+  --dimmed: #d9d9d9;        /* 強調中のほかの柱 */
+  --station: #1f2933;
+
+  /* グラフの系列（維持率の色と混ざらない色） */
+  --series-town: #1f2933;
+  --series-a: #3b5b92;      /* 横瀬地区 */
+  --series-b: #b5651d;      /* 芦ヶ久保地区 */
+  --series-main: #3b5b92;
+  --series-isolated: #b5651d;
+
+  --panel-w: 360px;
 
   --ink: #1f2933;
   --ink-sub: #52606d;
@@ -32,11 +45,17 @@ body { font-family: var(--font); color: var(--ink); background: #f4f4f2; overflo
 }
 .site-title { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
 .site-copy { margin: 0; font-size: 13px; color: var(--ink-sub); }
+.about-button {
+  margin-left: auto; align-self: center; padding: 4px 10px; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 999px;
+  background: #fff; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
 
-#map { position: absolute; top: var(--header-h); left: 0; right: 0; bottom: 0; }
+/* PC：地図の右にパネル */
+#map { position: absolute; top: var(--header-h); left: 0; right: var(--panel-w); bottom: 0; }
 
 .controls {
-  position: absolute; left: 16px; right: 16px; bottom: 36px; z-index: 2;
+  /* 帰属表示（行数が画面幅で変わる）の上に置く。--attrib-h は main.js が実際の高さを入れる */
+  position: absolute; left: 16px; right: calc(var(--panel-w) + 16px); bottom: calc(var(--attrib-h, 36px) + 8px); z-index: 2;
   max-width: 640px; margin: 0 auto; padding: 10px 14px;
   background: var(--surface); border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
@@ -51,7 +70,64 @@ body { font-family: var(--font); color: var(--ink); background: #f4f4f2; overflo
   flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%;
   color: #fff; background: var(--ink); font-size: 15px; cursor: pointer;
 }
-.play-button:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 2px; }
+.play-button:focus-visible, .chip-button:focus-visible, .about-button:focus-visible, .panel-close:focus-visible {
+  outline: 3px solid var(--class-ge75); outline-offset: 2px;
+}
+.control-row { display: flex; gap: 8px; margin-top: 6px; }
+.chip-button {
+  min-height: 36px; padding: 0 14px; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 999px;
+  background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.chip-button[aria-pressed="true"] { background: var(--top18); border-color: #b39500; }
+.panel-open { display: none; }
+.top18-message { margin: 6px 0 0; font-size: 13px; font-weight: 700; }
+
+/* パネル */
+.panel {
+  position: absolute; top: var(--header-h); right: 0; bottom: 0; width: var(--panel-w); z-index: 3;
+  overflow-y: auto; padding: 4px 16px 24px; background: #fff; border-left: 1px solid rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+}
+.panel-handle { display: none; }
+.panel-section { padding: 12px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); scroll-margin-top: 8px; }
+.panel-h { margin: 0 0 6px; font-size: 14px; }
+.panel-id { font-family: var(--font-num); font-size: 11px; font-weight: 400; color: var(--ink-sub); }
+.panel-figure { margin: 0 0 6px; font-family: var(--font-num); font-size: 20px; font-weight: 700; }
+.panel-year { font-family: var(--font); font-size: 13px; }
+.panel-sub { display: block; font-size: 12px; font-weight: 400; color: var(--ink-sub); }
+.panel-note { margin: 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-sub); }
+.panel-footnote { margin: 12px 0 0; font-size: 11.5px; color: var(--ink-sub); }
+.panel-table { width: 100%; margin-top: 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.panel-table th, .panel-table td { padding: 3px 4px; text-align: right; border-bottom: 1px solid rgba(0, 0, 0, 0.06); }
+.panel-table th:first-child { text-align: left; font-weight: 400; white-space: nowrap; }
+.panel-table thead th { font-size: 11px; color: var(--ink-sub); font-weight: 400; }
+.series-key { display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 2.5px solid; }
+.panel-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 6px 0; }
+.panel-dl dt { color: var(--ink-sub); }
+.panel-dl dd { margin: 0; }
+.mesh-years { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 6px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mesh-years li span { display: inline-block; min-width: 2.6em; margin-right: 0.3em; color: var(--ink-sub); }
+.mesh-years li.is-current { font-weight: 700; }
+.census-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.census-label { margin: 0; font-size: 12px; color: var(--ink-sub); }
+.census-value { margin: 2px 0 0; font-family: var(--font-num); font-size: 20px; font-weight: 700; }
+.chart-grid { stroke: rgba(0, 0, 0, 0.1); stroke-width: 1; }
+.chart-axis { fill: var(--ink-sub); font-size: 10px; font-family: var(--font-num); }
+.chart-cursor { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.5; }
+
+/* このマップについて */
+.about { max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 20px 24px; border: 0; border-radius: 10px; font-size: 14px; line-height: 1.7; }
+.about::backdrop { background: rgba(0, 0, 0, 0.4); }
+.about h2 { margin: 0 0 8px; font-size: 18px; }
+.about h3 { margin: 16px 0 4px; font-size: 15px; }
+.about ul { margin: 0; padding-left: 1.2em; }
+
+/* 駅のラベル */
+.station-label {
+  display: flex; align-items: center; gap: 4px; padding: 1px 6px 1px 0; font-size: 12px; font-weight: 700;
+  color: var(--station); text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; white-space: nowrap; pointer-events: none;
+}
+.station-dot { width: 10px; height: 10px; border: 2.5px solid var(--station); border-radius: 50%; background: #fff; }
 
 /* 凡例（地図の左上） */
 .legend {
@@ -87,8 +163,26 @@ body { font-family: var(--font); color: var(--ink); background: #f4f4f2; overflo
 
 @media (max-width: 767px) {
   .site-copy { display: none; }
-  .controls { left: 8px; right: 8px; bottom: 56px; }
+  .about-button { font-size: 12px; padding: 3px 8px; }
+  #map { right: 0; }
+  .controls { left: 8px; right: 8px; padding: 8px 10px; }
+  .panel-open { display: inline-block; }
+  /* ボトムシート：閉じているときは画面の外。開くと下から 70% まで */
+  .panel {
+    top: auto; left: 0; width: auto; height: 70vh; height: 70dvh; z-index: 4;
+    border-left: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.25);
+    transform: translateY(105%); transition: transform 0.25s ease; visibility: hidden;
+  }
+  .panel.is-open { transform: none; visibility: visible; }
+  .panel-handle {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+    margin: 0 -16px; padding: 8px 16px; background: #fff; border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  }
+  .panel-handle-title { font-weight: 700; }
+  .panel-section { scroll-margin-top: 64px; }
+  .panel-close { width: 40px; height: 40px; border: 0; background: none; font-size: 22px; cursor: pointer; }
   .tick-labels span:nth-child(even) { visibility: hidden; }
   .legend { top: calc(var(--header-h) + 8px); left: 8px; max-width: 200px; padding: 8px 10px; }
   .legend-note, .legend-lines { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }

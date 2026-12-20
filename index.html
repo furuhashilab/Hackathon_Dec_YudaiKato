@@ -13,6 +13,7 @@
 <header class="site-header">
   <h1 class="site-title">YOKOZE 2070</h1>
   <p class="site-copy">流域で読む、横瀬町のこれから。</p>
+  <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog">このマップについて</button>
 </header>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
@@ -22,12 +23,25 @@
   <p class="legend-note">色はメッシュごとに固定（年では変わりません）。高さ＝選択した年の人口</p>
   <ul class="legend-items" id="legendItems"></ul>
   <ul class="legend-items legend-lines">
-    <li><span class="line-sample line-shadow" aria-hidden="true"></span>2020年の高さ（半透明）</li>
+    <li><span class="line-sample line-shadow" aria-hidden="true"></span>2020年から減った分（半透明）</li>
     <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
     <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
     <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
   </ul>
 </section>
+
+<aside class="panel" id="panel" aria-label="グラフと詳細">
+  <div class="panel-handle">
+    <span class="panel-handle-title">グラフと詳細</span>
+    <button type="button" class="panel-close" id="panelClose" aria-label="閉じる">×</button>
+  </div>
+  <section class="panel-section" id="meshSection" aria-live="polite"></section>
+  <section class="panel-section" id="townSection"></section>
+  <section class="panel-section" id="areaSection"></section>
+  <section class="panel-section" id="clusterSection"></section>
+  <section class="panel-section" id="censusSection"></section>
+  <p class="panel-footnote">推計であって確定した未来ではありません。詳しくは「このマップについて」。</p>
+</aside>
 
 <section class="controls" aria-label="年の選択">
   <div class="stat">
@@ -36,14 +50,45 @@
     <span class="stat-diff" id="statDiff"></span>
   </div>
   <div class="slider-row">
-  <button type="button" class="play-button" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生">▶</button>
-  <div class="slider-wrap">
-    <input type="range" id="yearSlider" min="0" max="10" step="1" value="0" list="yearTicks" aria-label="年">
-    <datalist id="yearTicks"></datalist>
-    <div class="tick-labels" id="tickLabels" aria-hidden="true"></div>
+    <button type="button" class="play-button" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生">▶</button>
+    <div class="slider-wrap">
+      <input type="range" id="yearSlider" min="0" max="10" step="1" value="0" list="yearTicks" aria-label="年">
+      <datalist id="yearTicks"></datalist>
+      <div class="tick-labels" id="tickLabels" aria-hidden="true"></div>
+    </div>
   </div>
+  <div class="control-row">
+    <button type="button" class="chip-button" id="top18Button" aria-pressed="false">上位18ブロック</button>
+    <button type="button" class="chip-button panel-open" id="panelOpen" aria-controls="panel" aria-expanded="false">グラフと詳細</button>
   </div>
+  <p class="top18-message" id="top18Message" aria-live="polite" hidden></p>
 </section>
+
+<dialog class="about" id="aboutDialog" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle">このマップについて</h2>
+  <p>横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、国勢調査の大字（横瀬地区／芦ヶ久保地区）と、メッシュのつながり方（メインの塊／離れた集落）で読むWebマップです。柱の高さは選択した年の人口、色は2070年までの維持率（2070年÷2020年）です。</p>
+  <h3>注意</h3>
+  <ul>
+    <li>この地図は、国土交通省「250mメッシュ別将来推計人口データ（R6国政局推計）」を加工して作成しました（CC BY 4.0）。</li>
+    <li>2020年は国勢調査に基づく調整済みの値、2025年以降は推計値です。出生・死亡・人口移動の仮定に基づく試算で、将来を確定的に予測するものではありません。</li>
+    <li>「推計上0」は推計の結果として人口が0になったことを示し、実際にその場所が無人になると断定するものではありません。</li>
+    <li>約250mのメッシュは町の境界をまたぐ場合があります。メッシュの選定は公式の行政区域コードに従っています。</li>
+    <li>地区は、令和2年国勢調査の小地域（大字横瀬・大字芦ケ久保）の境界に、各メッシュの中心点が入るかで分けました。どちらにも入らない1メッシュは最寄りの大字に含めています。表記は駅名に合わせて「芦ヶ久保」に揃えました。「メインの塊／離れた集落」は、メッシュが辺または角で接してつながる範囲で分けた区分です。</li>
+    <li>推計データでは、人口の少ないメッシュの年齢別人口は秘匿され、近くのメッシュに合算されています。柱の高さやグラフの人数（総人口）は、この秘匿の影響を受けません。</li>
+    <li>高齢化率（65歳以上の割合）は、合算後の年齢別人口から計算しています。2035〜2070年は毎年1組、合算が地区をまたぐため、地区別の高齢化率にはその分の誤差が入ります（町全体の値には影響しません）。メッシュごとの高齢化率は出していません。</li>
+    <li>2025年の比較に使った7,227人は令和7年国勢調査の速報値（埼玉県、2026年5月20日発表）です。推計の7,422人は160メッシュの合計です。</li>
+  </ul>
+  <h3>出典</h3>
+  <ul>
+    <li>人口：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-mesh250r6.html" target="_blank" rel="noopener">国土数値情報 250mメッシュ別将来推計人口データ（R6国政局推計）</a>（国土交通省、CC BY 4.0）を加工</li>
+    <li>地区の境界：<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データを加工して作成</a>（令和2年国勢調査 小地域境界）</li>
+    <li>駅：国土数値情報 鉄道データ（N02-25、国土交通省、CC BY 4.0）</li>
+    <li>河川：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）</li>
+    <li>背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></li>
+    <li>2025年 速報値：<a href="https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html" target="_blank" rel="noopener">埼玉県「令和7年国勢調査速報結果による人口及び世帯数」</a></li>
+  </ul>
+  <form method="dialog"><button class="chip-button" type="submit">閉じる</button></form>
+</dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script type="module" src="./js/main.js"></script>
