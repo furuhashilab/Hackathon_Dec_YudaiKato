@@ -38,6 +38,8 @@ function shadowBaseExpr(w) {
   return ["min", heightExpr(w), HEIGHT_2020];
 }
 
+const DIM_OPACITY = 0.25;
+
 function zeroFilter(year) {
   return ["==", ["get", `PTN_${year}`], 0];
 }
@@ -69,6 +71,23 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
         "line-color": cssVar("--river"),
         "line-width": ["match", ["get", "waterway"], "river", 2.4, 1],
         "line-opacity": ["match", ["get", "waterway"], "river", 0.9, 0.6],
+      },
+    });
+  }
+  // 上位18ブロックの強調中だけ使う、上位18以外の柱（元の色のまま不透明度を下げる）。
+  // fill-extrusion-opacity はメッシュごとに変えられないため、別のレイヤに分ける
+  if (!map.getLayer("mesh-columns-dim")) {
+    map.addLayer({
+      id: "mesh-columns-dim",
+      type: "fill-extrusion",
+      source: "mesh",
+      filter: ["!=", ["get", "top18"], true],
+      layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-color": classColorExpr(),
+        "fill-extrusion-height": heightExpr(weights),
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": DIM_OPACITY,
       },
     });
   }
@@ -134,13 +153,9 @@ export function addDataLayers(map, { mesh, areas, rivers, year, selectedId = nul
 
 export function setTop18(map, on) {
   if (map.getLayer("mesh-top18")) map.setLayoutProperty("mesh-top18", "visibility", on ? "visible" : "none");
-  // 強調中は、上位18以外の柱を薄くする
-  if (map.getLayer("mesh-columns")) {
-    map.setPaintProperty("mesh-columns", "fill-extrusion-opacity", 0.92);
-    map.setPaintProperty("mesh-columns", "fill-extrusion-color", on
-      ? ["case", ["==", ["get", "top18"], true], classColorExpr(), cssVar("--dimmed")]
-      : classColorExpr());
-  }
+  // 強調中は、上位18以外の柱を元の色のまま薄くする（推計上0の灰色と区別するため、灰色にはしない）
+  if (map.getLayer("mesh-columns")) map.setFilter("mesh-columns", on ? ["==", ["get", "top18"], true] : null);
+  if (map.getLayer("mesh-columns-dim")) map.setLayoutProperty("mesh-columns-dim", "visibility", on ? "visible" : "none");
 }
 
 export function setSelected(map, meshId) {
@@ -149,7 +164,7 @@ export function setSelected(map, meshId) {
 
 /** クリック位置のメッシュの属性（柱、なければ地面の面）。無ければ null */
 export function meshAt(map, point) {
-  const layers = ["mesh-columns", "mesh-hit"].filter((id) => map.getLayer(id));
+  const layers = ["mesh-columns", "mesh-columns-dim", "mesh-hit"].filter((id) => map.getLayer(id));
   const hit = map.queryRenderedFeatures(point, { layers })[0];
   return hit ? hit.properties : null;
 }
@@ -166,7 +181,9 @@ export function setYear(map, year, duration = SLIDER_ANIMATION_MS) {
   const to = { [year]: 1 };
 
   const apply = () => {
-    if (map.getLayer("mesh-columns")) map.setPaintProperty("mesh-columns", "fill-extrusion-height", heightExpr(weights));
+    for (const id of ["mesh-columns", "mesh-columns-dim"]) {
+      if (map.getLayer(id)) map.setPaintProperty(id, "fill-extrusion-height", heightExpr(weights));
+    }
     if (map.getLayer("mesh-shadow")) map.setPaintProperty("mesh-shadow", "fill-extrusion-base", shadowBaseExpr(weights));
   };
   // 推計上0の点線は、行き先の年に合わせてすぐ切り替える
