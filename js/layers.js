@@ -1,5 +1,5 @@
 // データのソースとレイヤ。背景地図を切り替えたら addDataLayers() を呼び直す
-export const HEIGHT_PER_PERSON = 4; // m／人。全時点で同じスケール
+export const HEIGHT_PER_PERSON = 6; // m／人。全時点で同じスケール（4・6・8m を比較して 6m に決定）
 export const SLIDER_ANIMATION_MS = 500; // 年を変えたときに柱の高さが変わる時間
 
 const DATA_ATTRIBUTION =

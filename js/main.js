@@ -129,7 +129,10 @@ async function main() {
     attributionControl: { compact: true },
   });
   // 真上から見た範囲で合わせてから傾ける（傾けたまま fitBounds すると町が画面の奥に寄るため）
-  const cam = map.cameraForBounds(meshBounds(mesh), { padding: { top: 30, bottom: 150, left: 30, right: 30 } });
+  // PC では左上の凡例の幅だけ左を空け、2020年の高い柱（町の西側）が凡例に重ならないようにする
+  const legendEl = document.querySelector(".legend");
+  const legendPad = legendEl && window.innerWidth >= 768 ? Math.round(legendEl.getBoundingClientRect().width) + 24 : 30;
+  const cam = map.cameraForBounds(meshBounds(mesh), { padding: { top: 70, bottom: 150, left: legendPad, right: 30 } });
   if (cam) map.jumpTo({ ...cam, pitch: INITIAL_PITCH, bearing: 0 });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   window.yokozeMap = map; // デバッグ用

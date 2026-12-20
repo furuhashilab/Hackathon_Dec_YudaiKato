@@ -9,6 +9,12 @@
 - 公開URL：<https://furuhashilab.github.io/Hackathon_Dec_YudaiKato/>（GitHub Pages、main の /(root)、2026-12-20 公開）
 - 仕様：[docs/SPEC.md](docs/SPEC.md)
 
+| 2020年 | 2070年 |
+| --- | --- |
+| ![2020年の初期画面：町全体7,979人](docs/images/screenshot_2020.png) | ![2070年の画面：町全体2,936人、2020年比−63.2%](docs/images/screenshot_2070.png) |
+
+柱の高さは選択した年の推計人口（1人＝6m）、色は2070年までの維持率です。
+
 ## データの出典
 
 - 国土交通省「国土数値情報 250mメッシュ別将来推計人口データ（R6国政局推計）」（CC BY 4.0）を加工して作成
