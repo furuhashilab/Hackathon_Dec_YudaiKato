@@ -13,7 +13,10 @@
 <header class="site-header">
   <h1 class="site-title">YOKOZE 2070</h1>
   <p class="site-copy">流域で読む、横瀬町のこれから。</p>
-  <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog">このマップについて</button>
+  <fieldset class="basemap-switch" id="basemapSwitch">
+    <legend class="visually-hidden">背景地図</legend>
+  </fieldset>
+  <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog" aria-label="このマップについて"><span class="about-long">このマップについて</span><span class="about-short" aria-hidden="true">?</span></button>
 </header>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
@@ -84,7 +87,7 @@
     <li>地区の境界：<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データを加工して作成</a>（令和2年国勢調査 小地域境界）</li>
     <li>駅：国土数値情報 鉄道データ（N02-25、国土交通省、CC BY 4.0）</li>
     <li>河川：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）</li>
-    <li>背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></li>
+    <li>背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（淡色地図）、または <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>（右上で切り替え）</li>
     <li>2025年 速報値：<a href="https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html" target="_blank" rel="noopener">埼玉県「令和7年国勢調査速報結果による人口及び世帯数」</a></li>
   </ul>
   <form method="dialog"><button class="chip-button" type="submit">閉じる</button></form>

@@ -1,6 +1,7 @@
 // 地図の初期化と状態管理
 import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, meshAt, setSelected, setTop18, setYear } from "./layers.js";
 import { initYearSlider } from "./controls.js";
+import { BASEMAPS, DEFAULT_BASEMAP, switchBasemap } from "./basemaps.js";
 import { renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js";
 
 const DATA = {
@@ -11,25 +12,10 @@ const DATA = {
   summary: "./data/processed/summary.json",
 };
 
-const PALE_STYLE = {
-  version: 8,
-  sources: {
-    pale: {
-      type: "raster",
-      tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      minzoom: 2,
-      maxzoom: 18,
-      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
-    },
-  },
-  layers: [{ id: "pale", type: "raster", source: "pale" }],
-};
-
 const INITIAL_PITCH = 55;
 const MOBILE = window.matchMedia("(max-width: 767px)");
 
-const state = { year: 2020, mesh: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false };
+const state = { year: 2020, mesh: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
@@ -102,6 +88,22 @@ function initTop18(map) {
   });
 }
 
+// 背景地図の切り替え。年・選択メッシュ・上位18の状態は state に持ち、style.load で addDataLayers() が復元する
+function initBasemapSwitch(map) {
+  const box = $("basemapSwitch");
+  for (const [key, b] of Object.entries(BASEMAPS)) {
+    const label = document.createElement("label");
+    label.innerHTML = `<input type="radio" name="basemap" value="${key}"${key === state.basemap ? " checked" : ""}><span>${b.label}</span>`;
+    box.append(label);
+  }
+  box.addEventListener("change", (e) => {
+    const key = e.target.value;
+    if (key === state.basemap) return;
+    state.basemap = key;
+    switchBasemap(map, key);
+  });
+}
+
 async function main() {
   const urls = [DATA.mesh, DATA.areas, DATA.rivers, DATA.stations, DATA.summary];
   const [mesh, areas, rivers, stations, summary] = await Promise.all(
@@ -120,7 +122,7 @@ async function main() {
 
   const map = new maplibregl.Map({
     container: "map",
-    style: PALE_STYLE,
+    style: BASEMAPS[state.basemap].style,
     center: [139.125, 35.975],
     zoom: 12,
     maxPitch: 70,
@@ -147,6 +149,7 @@ async function main() {
   addAreaLabels(map, areas);
   addStationLabels(map, stations);
   initTop18(map);
+  initBasemapSwitch(map);
 
   map.on("click", (e) => {
     const props = meshAt(map, e.point);
