@@ -49,14 +49,18 @@ export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat =
     }
   }
   if (endLabels) {
-    // 右端の値の高さに置き、近すぎるときは上下に離す（2行分＝30px）
-    const GAP = 30;
+    // 右端の値の高さに置き、近すぎるときは上下に離す。1つのラベル（2行）は1行目の上端 ASC から2行目の下端まで。
+    // 実際の文字の高さで測ると30pxでは1〜2px重なったので、間を空けて34pxにする
+    const ASC = 11, LINE2 = 14, DESC = 5, GAP = 34;
     const items = series
       .map((s, i) => ({ s, lines: endLabels[i], focus: endLabelFocus?.[i], y: y(s.values[years.at(-1)] ?? 0) }))
       .sort((a, b) => a.y - b.y);
     for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + GAP);
-    const overflow = items.length ? items.at(-1).y + 14 - height : 0;
+    // 下にはみ出す分は全体を上へ、その結果上にはみ出すなら上端に合わせる（グラフの枠の中に収める）
+    const overflow = items.length ? items.at(-1).y + LINE2 + DESC - height : 0;
     if (overflow > 0) for (const it of items) it.y -= overflow;
+    const underflow = items.length ? ASC - items[0].y : 0;
+    if (underflow > 0) for (const it of items) it.y += underflow;
     for (const it of items) {
       const lx = pad.l + w + 6;
       // 押すと地図で強調（キーボードでは下の表の名前のボタンを使う）

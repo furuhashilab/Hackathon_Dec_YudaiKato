@@ -223,9 +223,9 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, riverBuffer = 
       source: "rivers",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": cssVar("--river"),
-        // 横瀬川（本流）は他の川より少し太く・濃く
-        "line-width": ["case", ["==", ["get", "name"], "横瀬川"], 3.2, ["==", ["get", "waterway"], "river"], 2.4, 1],
+        // 横瀬川（本流）は他の水路より太く、濃い青に
+        "line-color": ["case", ["==", ["get", "name"], "横瀬川"], cssVar("--river-main"), cssVar("--river")],
+        "line-width": ["case", ["==", ["get", "name"], "横瀬川"], 4, ["==", ["get", "waterway"], "river"], 2.4, 1],
         "line-opacity": ["case", ["==", ["get", "name"], "横瀬川"], 1, ["==", ["get", "waterway"], "river"], 0.9, 0.6],
       },
     });
@@ -533,6 +533,39 @@ export function addStationLabels(map, stations) {
       .setLngLat(f.geometry.coordinates)
       .addTo(map);
   });
+}
+
+/**
+ * 横瀬川のラベル：川の名前、芦ヶ久保側の「上流」、町の北西の端の「下流（荒川へ）」。HTML のマーカー（地区のラベルと同じ理由）。
+ * 位置は OSM の name=横瀬川 の線から決める：メッシュの範囲の中にある点のうち、最も南＝上流側・最も北＝下流側。
+ * 名前は2つの駅の間の、柱の少ない芦ヶ久保寄り（横瀬駅から 2/3）に最も近い点
+ */
+export function addRiverLabels(map, rivers, mesh, stations) {
+  if (!rivers) return [];
+  const pts = rivers.features.filter((f) => f.properties.name === "横瀬川").flatMap((f) => f.geometry.coordinates);
+  if (!pts.length) return [];
+  const all = mesh.features.flatMap((f) => f.geometry.coordinates[0]);
+  const [w, e] = [Math.min(...all.map((c) => c[0])), Math.max(...all.map((c) => c[0]))];
+  const [s, n] = [Math.min(...all.map((c) => c[1])), Math.max(...all.map((c) => c[1]))];
+  const inside = pts.filter(([x, y]) => x >= w && x <= e && y >= s && y <= n);
+  if (!inside.length) return [];
+  const up = inside.reduce((a, b) => (b[1] < a[1] ? b : a));
+  const down = inside.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const yz = stations?.features.find((f) => f.properties.name === "横瀬駅")?.geometry.coordinates;
+  const ak = stations?.features.find((f) => f.properties.name === "芦ヶ久保駅")?.geometry.coordinates;
+  const mid = yz && ak ? [yz[0] + (ak[0] - yz[0]) * (2 / 3), yz[1] + (ak[1] - yz[1]) * (2 / 3)] : inside[Math.floor(inside.length / 2)];
+  const name = inside.reduce((a, b) => (Math.hypot(b[0] - mid[0], b[1] - mid[1]) < Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? b : a));
+  const make = (text, cls, lngLat, anchor, offset) => {
+    const el = document.createElement("div");
+    el.className = `river-label ${cls}`;
+    el.textContent = text;
+    return new maplibregl.Marker({ element: el, anchor, offset }).setLngLat(lngLat).addTo(map);
+  };
+  return [
+    make("横瀬川", "is-name", name, "top", [0, 6]),
+    make("上流", "is-dir", up, "bottom-left", [6, -2]), // 点の右上に（スマホで下部パネルに掛からないように）
+    make("下流（荒川へ）", "is-dir", down, "left", [8, 0]),
+  ];
 }
 
 // 地区（大字）のラベル。背景地図にグリフ（フォント）がないため、地図の文字ではなく HTML のマーカーで出す

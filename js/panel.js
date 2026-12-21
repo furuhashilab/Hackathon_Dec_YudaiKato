@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=6c5baafb";
+import { lineChart, toIndex } from "./charts.js?v=6d8e12b7";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -193,6 +193,11 @@ export function renderRiver(el, rs, year) {
     return;
   }
   const ins = rs.insights;
+  // 2070年までに推計上0になるメッシュ：全体は区分の合計、500m圏は500m未満の区分（groups）、最も近い区分の数
+  const zeroTotal = rs.bands.reduce((a, b) => a + b.zero_by_2070, 0);
+  const zeroWithin = rs.groups.find((g) => g.max_m === rs.method.buffer_m)?.zero_by_2070;
+  const nearest = rs.bands[0];
+  const zeroNear = nearest.zero_by_2070;
   const last = rs.years.at(-1);
   const rows = rs.bands.map((b, i) => ({
     label: b.label,
@@ -213,7 +218,7 @@ export function renderRiver(el, rs, year) {
     <h2 class="panel-h">横瀬川からの距離と人口推移</h2>
     <div class="river-facts">
       <p class="river-fact">横瀬町の人口の約${Math.round(ins.share_within_500m * 100)}%が横瀬川500m圏のメッシュに分布<span class="river-fact-sub">${ins.base_year}年。${ins.meshes_total}メッシュ中${ins.meshes_within_500m}メッシュが500m圏</span></p>
-      <p class="river-fact">離れた居住地の${ins.isolated_total}メッシュ中${ins.isolated_within_500m}メッシュも横瀬川500m圏に位置</p>
+      <p class="river-fact">2070年までに推計上0になる${zeroTotal}メッシュのうち${zeroWithin}が横瀬川500m圏（${zeroNear}は${esc(nearest.label)}）<span class="river-fact-sub">離れた居住地の${ins.isolated_total}メッシュ中${ins.isolated_within_500m}メッシュも500m圏に位置</span></p>
     </div>
     <p class="panel-note">人数（人）。横瀬川までの距離で4つに分けた区分ごとの合計。区分名を押すと地図で強調</p>
     ${lineChart({

@@ -78,6 +78,11 @@
   --line-soft: rgba(31, 42, 55, 0.08);
   --chart-grid: rgba(31, 42, 55, 0.08);
   --label-halo: #ffffff;
+  /* 文字の縁取り（駅・地区・横瀬川のラベル）。8方向にずらした影で、柱や地図の線の上でも読めるようにする */
+  --halo: 1.5px 0 0 var(--label-halo), -1.5px 0 0 var(--label-halo), 0 1.5px 0 var(--label-halo), 0 -1.5px 0 var(--label-halo),
+    1px 1px 0 var(--label-halo), -1px 1px 0 var(--label-halo), 1px -1px 0 var(--label-halo), -1px -1px 0 var(--label-halo), 0 0 4px var(--label-halo);
+  /* 横瀬川（本流）の線とラベル。他の水路（--river）より濃い青 */
+  --river-main: #1764ab;
 
   --ink: #1f2a37;
   --ink-sub: #5f6b7a;
@@ -363,9 +368,17 @@ body.is-presenting .controls { right: 16px; }
 /* 駅のラベル（地区のラベルと同じ見た目：UI の紺、太字、字間を少し広く、白い縁取り） */
 .station-label {
   display: flex; align-items: center; gap: 4px; padding: 1px 6px 1px 0; font-size: var(--fs-1); font-weight: 700; letter-spacing: 0.05em;
-  color: var(--station); text-shadow: 0 0 2px var(--label-halo), 0 0 2px var(--label-halo), 0 0 3px var(--label-halo); white-space: nowrap; pointer-events: none;
+  color: var(--station); text-shadow: var(--halo); white-space: nowrap; pointer-events: none;
 }
-.station-dot { width: 10px; height: 10px; border: 2.5px solid var(--station); border-radius: 50%; background: var(--label-halo); }
+.station-dot { width: 10px; height: 10px; border: 2.5px solid var(--station); border-radius: 50%; background: var(--label-halo); box-shadow: 0 0 0 1.5px var(--label-halo); }
+
+/* 横瀬川のラベル（川の名前と、上流・下流の向き）。500m圏のオン・オフに関係なく出す */
+.river-label {
+  font-size: var(--fs-1); font-weight: 700; letter-spacing: 0.05em; color: var(--river-main);
+  text-shadow: var(--halo); white-space: nowrap; pointer-events: none;
+}
+.river-label.is-name { font-size: var(--fs-2); letter-spacing: 0.15em; }
+.river-label.is-dir { font-weight: 600; }
 
 /* ---------------------------------------------------------------- 凡例（地図の左上） */
 .legend {
@@ -505,7 +518,7 @@ body.is-presenting .controls { right: 16px; }
 /* 地区のラベル（HTML マーカー） */
 .area-label {
   padding: 1px 6px; font-size: var(--fs-1); font-weight: 700; letter-spacing: 0.05em; color: var(--ui);
-  text-shadow: 0 0 2px var(--label-halo), 0 0 2px var(--label-halo), 0 0 3px var(--label-halo); white-space: nowrap; pointer-events: none;
+  text-shadow: var(--halo); white-space: nowrap; pointer-events: none;
 }
 
 /* 押下状態のボタンのホバーは少し濃く（MapLibre の「.maplibregl-ctrl button:not(:disabled):hover」より詳細度を上げる） */
@@ -635,6 +648,7 @@ html.theme-dark {
   --line-soft: rgba(255, 255, 255, 0.1);
   --chart-grid: rgba(255, 255, 255, 0.12);
   --label-halo: #1b1d21;
+  --river-main: #6fb3ea;
   --swatch-border: rgba(255, 255, 255, 0.25);
   --zero-line: #b0b0b0;
   --class-zero: #8a8a8a;

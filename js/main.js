@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setRiverBuffer, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=6c5baafb";
-import { initYearSlider } from "./controls.js?v=6c5baafb";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=6c5baafb";
-import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderRiver, renderTown } from "./panel.js?v=6c5baafb";
+import { addAreaLabels, addDataLayers, addRiverLabels, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setRiverBuffer, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=6d8e12b7";
+import { initYearSlider } from "./controls.js?v=6d8e12b7";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=6d8e12b7";
+import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderRiver, renderTown } from "./panel.js?v=6d8e12b7";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -388,7 +388,7 @@ class ResetViewControl {
  * （PC は右上の「斜めから見る」「色」のボタンの列も避ける）
  */
 function topCamera(map, mesh) {
-  return cameraFor(map, mesh.features, { pitch: 0, avoidTopRight: !MOBILE.matches });
+  return cameraFor(map, mesh.features, { pitch: 0 });
 }
 
 // 色の意味（PC：地図右上の「真上から見る」の下。スマホは下部パネルの同じ形のボタン）
@@ -540,16 +540,22 @@ function initPresentMode(map) {
 }
 
 /** 地図の中で、凡例・下部パネル・右上のボタンを除いた「町を置ける領域」（地図コンテナ内の座標） */
-function freeArea(map, topExtra, { avoidTopRight = false } = {}) {
+function freeArea(map, topExtra) {
   const box = map.getContainer().getBoundingClientRect();
+  // 右上のボタン群（ズーム・初期表示・真上／斜め・色・横瀬川500m圏）。初期表示・ホーム・真上／斜めのどの視点でも、データがここに隠れないようにする
   const topRight = map.getContainer().querySelector(".maplibregl-ctrl-top-right")?.getBoundingClientRect();
-  const right = avoidTopRight && topRight?.width ? topRight.left - box.left - 12 : box.width - 48;
+  const hasTopRight = !!topRight?.width;
   const controls = document.querySelector(".controls").getBoundingClientRect();
   const legend = document.querySelector(".legend").getBoundingClientRect();
   return MOBILE.matches
-    // スマホはデータを下に寄せる（fitCamera）ので、右上のズームボタンとは重ならない。左右は端まで使う
-    ? { left: 10, right: box.width - 10, top: legend.bottom - box.top + topExtra, bottom: controls.top - box.top - 10 }
-    : { left: legend.right - box.left + 16, right, top: topExtra, bottom: controls.top - box.top - 16 };
+    // スマホはデータを下に寄せる（fitCamera）。左右は端まで使い、上端は凡例と右上のボタン群の下
+    ? {
+      left: 10, right: box.width - 10,
+      top: Math.max(legend.bottom, hasTopRight ? topRight.bottom : 0) - box.top + topExtra,
+      bottom: controls.top - box.top - 10,
+    }
+    // PC は右上のボタン群の左まで（ボタン群の幅の分、右に余白を取る）
+    : { left: legend.right - box.left + 16, right: hasTopRight ? topRight.left - box.left - 12 : box.width - 48, top: topExtra, bottom: controls.top - box.top - 16 };
 }
 
 /**
@@ -558,8 +564,8 @@ function freeArea(map, topExtra, { avoidTopRight = false } = {}) {
  * （柱の頭を入れるのは、背の高い柱が地図の上端＝結論バーの下で切れないようにするため）。
  * スマホは縦に余りが出やすいので、データを領域の下側に寄せる（下の空いた部分を使う）
  */
-function fitCamera(map, features, { pitch = INITIAL_PITCH, maxZoom = 15, avoidTopRight = false } = {}) {
-  const target = freeArea(map, 14, { avoidTopRight });
+function fitCamera(map, features, { pitch = INITIAL_PITCH, maxZoom = 15 } = {}) {
+  const target = freeArea(map, 14);
   const [[w, s], [e, n]] = meshBounds({ features });
   const ground = [[w, s], [e, s], [e, n], [w, n]].map((c) => ({ m: maplibregl.MercatorCoordinate.fromLngLat(c), h: 0 }));
   const tops = pitch < TOP_PITCH ? [] : features.map((f) => {
@@ -767,6 +773,7 @@ async function main() {
   });
   addAreaLabels(map, areas);
   addStationLabels(map, stations);
+  addRiverLabels(map, rivers, mesh, stations);
   initTop18(map);
   initFocus(map);
   initBasemapSwitch(map);
