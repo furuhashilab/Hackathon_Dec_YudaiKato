@@ -460,11 +460,15 @@ body.is-presenting .controls { right: 16px; }
   padding: 10px 14px; font-size: var(--fs-1); line-height: 1.6; color: var(--ink);
 }
 .mesh-tip .maplibregl-popup-tip { display: none; }
+/* 地図の上に浮かぶ凡例（z-index 2）より手前に */
+.mesh-tip { z-index: 3; }
 .mesh-tip b { font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
 .tip-area { font-weight: 800; }
 .tip-row { display: flex; align-items: center; gap: 5px; }
 .tip-sub { color: var(--ink-sub); }
+.tip-row, .tip-class { white-space: nowrap; }  /* 「高齢化率 57%」などのラベルと値は1行に */
 .tip-class { display: flex; align-items: center; gap: 5px; color: var(--ink-sub); }
+.tip-note { color: var(--ink-sub); line-height: 1.4; }  /* 「近隣◯メッシュと合算した値」などの注記は別の行 */
 .mesh-tip .tip-num { font-size: var(--fs-1); color: var(--ink); }
 
 /* 地区のラベル（HTML マーカー） */

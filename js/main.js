@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=31cb0f4e";
-import { initYearSlider } from "./controls.js?v=31cb0f4e";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=31cb0f4e";
-import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=31cb0f4e";
+import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=ad34de3f";
+import { initYearSlider } from "./controls.js?v=ad34de3f";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=ad34de3f";
+import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=ad34de3f";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -406,7 +406,8 @@ function tooltipHTML(p) {
     `<div class="tip-row">${popSwatch}${year}年 <b>${formatPop(v)}</b></div>` +
     (year === 2070 ? "" : `<div class="tip-row tip-sub">2070年 ${formatPop(p.PTN_2070)}</div>`) +
     `<div class="tip-class"><span class="swatch swatch-${p.class}" aria-hidden="true"></span>${rate}</div>` +
-    (aged ? `<div class="tip-class">${state.colorMode === "aged" ? aged.swatch : ""}${aged.html}</div>` : "");
+    (aged ? `<div class="tip-class">${state.colorMode === "aged" ? aged.swatch : ""}${aged.html}</div>` : "") +
+    (aged?.note ? `<div class="tip-note">${aged.note}</div>` : "");
 }
 
 /**
@@ -422,7 +423,8 @@ function agedInfo(p, year) {
   const small = p[`AGEDPOP_${year}`] < am.small_threshold;
   const notes = [n > 1 ? `近隣${n - 1}メッシュと合算した値` : "", small ? "人口が少なく参考値" : ""].filter(Boolean).join("・");
   const swatch = `<span class="swatch swatch-${small ? "agedsmall" : `aged${agedClass(v) + 1}`}" aria-hidden="true"></span>`;
-  return { html: `高齢化率 <b class="tip-num">${formatRate(v)}</b>${notes ? `（${notes}）` : ""}`, text: `${formatRate(v)}${notes ? `（${notes}）` : ""}`, swatch };
+  // ツールチップでは注記を別の行に（note）。メッシュ詳細では値に続けて書く（text）
+  return { html: `高齢化率 <b class="tip-num">${formatRate(v)}</b>`, note: notes, text: `${formatRate(v)}${notes ? `（${notes}）` : ""}`, swatch };
 }
 
 function initTooltip(map) {
