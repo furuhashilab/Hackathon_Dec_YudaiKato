@@ -32,11 +32,13 @@ SHA-256 は取得直後に計算した値です。
 - 使用許諾条件（ページ記載）：**非商用**
 - CC BY 4.0 での再配布と両立しないため、取得していない（2026-12-20）
 
-## OpenStreetMap 水路（waterway=river / stream）― 表示専用
+## OpenStreetMap 水路（waterway=river / stream）― 表示と横瀬川からの距離の分析
 
 - 提供：© OpenStreetMap contributors
 - ライセンス：ODbL 1.0（https://www.openstreetmap.org/copyright）。加工した `data/processed/rivers.geojson` も ODbL
-- 用途：地図上の河川の線の表示だけ。地区・塊の区分や集計には使わない
+- 用途：地図上の河川の線の表示。地区・塊の区分には使わない
+- 用途（2026-12-22 追加）：name=横瀬川 の way（24本）だけを使い、メッシュ中心点から横瀬川までの距離の区分・集計と、500m圏のバッファーを作る（`scripts/build_data.py` の `river_distance`）。出力の `yokozegawa_buffer_500m.geojson`・`river_distance_mesh.geojson`・`river_distance_summary.json` も ODbL。取得し直しはしていない（同じ原本を使う）
+- 取得範囲の確認：横瀬川の way は bbox からはみ出す部分も含めて全形状が返る（北端 36.0231°）。取得していない way は bbox の完全に外にあるので、1km未満のメッシュの距離は確定（川までの距離より bbox の縁の方が 1,056m 以上遠い）、1km以上のメッシュも区分は確定（bbox の縁まで 1,719m 以上）。build_data.py で毎回確かめる
 - 取得方法：Overpass API（https://overpass-api.de/api/interpreter）に POST
 - 取得日時：2026-12-20T06:51:38Z（レスポンスの timestamp_osm_base：2026-12-20T06:51:04Z）。1回目（06:51:12Z）は HTTP 502 だったので、同じエンドポイントで再試行した
 - クエリ（bbox は横瀬町160メッシュの範囲に約0.01°の余白を加えたもの）：

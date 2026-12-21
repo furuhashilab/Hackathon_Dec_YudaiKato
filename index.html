@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&amp;display=swap">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=ad34de3f">
+<link rel="stylesheet" href="./css/style.css?v=9d994f8f">
 </head>
 <body>
 <header class="site-header">
@@ -51,6 +51,9 @@
     <ul class="legend-items" id="agedLegendItems"></ul>
     <p class="legend-aged-note" id="agedLegendNote" hidden>高齢化率は2025年以降</p>
   </div>
+  <ul class="legend-items legend-buffer" id="legendBuffer" hidden>
+    <li><span class="swatch swatch-buffer" aria-hidden="true"></span>横瀬川から500m未満の範囲</li>
+  </ul>
   <details class="legend-more" id="legendMore">
     <summary>詳しく</summary>
     <p class="legend-sub rate-text">残る割合＝2070年の人口÷2020年の人口</p>
@@ -62,7 +65,7 @@
     <ul class="legend-items legend-lines">
       <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span><span class="aged-text">2020年から減った分（高齢化率の色・半透明）</span></li>
       <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
-      <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
+      <li><span class="line-sample line-river" aria-hidden="true"></span>河川（太い線は横瀬川）</li>
       <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
     </ul>
   </details>
@@ -79,6 +82,7 @@
   <section class="panel-section" id="areaSection"></section>
   <section class="panel-section" id="agingSection"></section>
   <section class="panel-section" id="clusterSection"></section>
+  <section class="panel-section" id="riverSection"></section>
   <section class="panel-section" id="censusSection"></section>
   <section class="panel-section" id="townSection"></section>
   <p class="panel-footnote">推計であって確定した未来ではありません。詳しくは「このマップについて」。</p>
@@ -127,10 +131,13 @@
     <li>約250mのメッシュは町の境界をまたぐ場合があります。メッシュの選定は公式の行政区域コードに従っています。</li>
     <li>地区は、令和2年国勢調査の小地域（大字横瀬・大字芦ケ久保）の境界に、各メッシュの中心点が入るかで分けました。どちらにも入らない1メッシュは最寄りの大字に含めています。表記は駅名に合わせて「芦ヶ久保」に揃えました。「メインの塊／離れた居住地」は、メッシュが辺または角で接してつながる範囲で分けた区分です。メッシュの隣接関係で機械的に分けたもので、実際の集落の範囲とは一致しない場合があります。</li>
     <li>推計データでは、人口の少ないメッシュの年齢別人口は秘匿され、近くのメッシュに合算されています。柱の高さやグラフの人数（総人口）は、この秘匿の影響を受けません。</li>
-    <li>高齢化率（65歳以上の割合）は、合算後の年齢別人口から計算しています。2035〜2070年は毎年1組、合算が地区をまたぐため、地区別の高齢化率にはその分の誤差が入ります（町全体の値には影響しません）。メッシュごとの高齢化率は出していません。</li>
+    <li>高齢化率（65歳以上の割合）は、合算後の年齢別人口から計算しています。2035〜2070年は毎年1組、合算が地区をまたぐため、地区別の高齢化率にはその分の誤差が入ります（町全体の値には影響しません）。メッシュ単独の高齢化率は出さず、地図では合算したまとまりごとの値を示しています（次の項目）。</li>
     <li>高齢化率の地図（色のボタンの「高齢化率」）は、選択した年の65歳以上人口÷総人口です。推計データでは人口の少ないメッシュの年齢別人口が秘匿され、近くのメッシュ（合算先）に合算されているため、秘匿されたメッシュと合算先をひとまとまりとして計算し、まとまりの中のメッシュは同じ値・同じ色で塗っています（ツールチップに「近隣◯メッシュと合算した値」と表示）。それ以外はメッシュ単独の値です。まとまりの人口が5人未満のものは、数人の違いで割合が大きく変わるため斜線で示し、参考値としています。2020年は年齢別のデータがないため色を付けていません。年を動かしている途中は前後の5年値の間を補間しています（2020〜2025年の間は2025年の値）。</li>
+    <li>「横瀬川500m圏」と「横瀬川からの距離と人口推移」は、OpenStreetMap の「横瀬川」の線（支流や名前のない水路は含めない）を使っています。距離は250mメッシュの中心点から河川ラインまでの直線距離（平面直角座標系 第IX系で計算）で、メッシュが500m圏とどれだけ重なるかではなく、中心点の距離だけで区分しています。500m圏は川の線から両側500mの範囲で、水文学的な流域界（分水界）ではありません。メッシュ内の個々の住民の住所や、川からの距離を示すものではありません。川との近さが人口減少の原因であると示すものでもありません。結果は OSM の河川データの整備状況に依存し、将来推計人口は確定した未来ではありません。</li>
     <li>2025年の比較に使った7,227人は令和7年国勢調査の速報値（埼玉県、2026年5月20日発表）です。推計の7,422人は160メッシュの合計です。</li>
   </ul>
+  <h3>流域の暮らしを考えるために</h3>
+  <p>この地図は、人口の分布と横瀬川の位置関係を重ねることで、流域での暮らしがこれからどう変わっていくかをつかむことを目指しています。横瀬町では人の暮らしの多くが横瀬川沿いに集まっています。人口減少や高齢化が進むなかで、森林・河川・農地といった自然環境をどう維持し、人と自然の新しい関係をどう築いていくのかを考えるための基礎資料として位置づけています。ただし、自然環境の維持管理の力や担い手の不足を直接分析したものではありません。</p>
   <h3>出典</h3>
   <ul>
     <li>人口：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-mesh250r6.html" target="_blank" rel="noopener">国土数値情報 250mメッシュ別将来推計人口データ（R6国政局推計）</a>（国土交通省、CC BY 4.0）を加工</li>
@@ -138,6 +145,7 @@
     <li>地区の境界：<a href="https://www.e-stat.go.jp/gis" target="_blank" rel="noopener">政府統計の総合窓口(e-Stat) 境界データを加工して作成</a>（令和2年国勢調査 小地域境界）</li>
     <li>駅：国土数値情報 鉄道データ（N02-25、国土交通省、CC BY 4.0）</li>
     <li>河川：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）</li>
+    <li>横瀬川500m圏・横瀬川からの距離の集計：OpenStreetMap の横瀬川の線と、国土数値情報（将来推計人口、CC BY 4.0）から作成した派生データ。© OpenStreetMap contributors、<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> で提供します（人口のデータとは別のファイルです）</li>
     <li>背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（淡色地図）、または <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>（右上で切り替え）</li>
     <li>2025年 速報値：<a href="https://www.pref.saitama.lg.jp/a0206/news/page/news2027052001.html" target="_blank" rel="noopener">埼玉県「令和7年国勢調査速報結果による人口及び世帯数」</a></li>
   </ul>
@@ -145,6 +153,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=ad34de3f"></script>
+<script type="module" src="./js/main.js?v=9d994f8f"></script>
 </body>
 </html>

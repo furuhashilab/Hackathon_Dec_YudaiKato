@@ -6,13 +6,15 @@
 入力（変更しない）:
     data/raw/250m_mesh_2024_11_SHP.zip        250mメッシュ将来推計人口（CC BY 4.0）
     data/raw/N02-25_GML.zip                   鉄道データ（CC BY 4.0）
-    data/raw/osm_waterways_yokoze_20261220.json  OSM 水路（ODbL、表示専用）
+    data/raw/osm_waterways_yokoze_20261220.json  OSM 水路（ODbL。表示と、横瀬川からの距離の分析）
     data/raw/A002005212020DDSWC11361-JGD2011.zip  令和2年国勢調査 小地域境界（e-Stat、横瀬町の大字2件）
     data/reference/yokoze-population-250m.geojson  照合用
 
 出力（data/processed/）:
     yokoze_mesh.geojson, yokoze_mesh.parquet, areas.geojson, rivers.geojson, stations.geojson,
     summary.json, validation.md
+    横瀬川からの距離の分析（OSM 由来のため ODbL。人口の出力とは別ファイル）:
+    yokozegawa_buffer_500m.geojson, river_distance_mesh.geojson, river_distance_summary.json
 """
 
 from __future__ import annotations
@@ -27,7 +29,8 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyogrio
-from shapely.geometry import LineString
+from shapely.geometry import LineString, box
+from shapely.ops import linemerge, unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -55,6 +58,26 @@ AGED_BREAKS = [0.30, 0.40, 0.50, 0.60, 0.70]
 AGED_SMALL = 5
 TOL = 1e-4
 PROJ_CRS = "EPSG:6677"  # 平面直角座標系 第IX系（距離・重心計算用）
+
+# 横瀬川からの距離の分析（OSM の name=横瀬川 の線だけ。支流・名前のない水路は含めない）
+RIVER_NAME = "横瀬川"
+RIVER_BUFFER_M = 500
+# 距離の区分：メッシュの中心点から河川ラインまでの最短直線距離（下限以上・上限未満）
+RIVER_BANDS = [
+    ("lt250", "250m未満", 0, 250),
+    ("250to500", "250〜500m", 250, 500),
+    ("500to1000", "500m〜1km", 500, 1000),
+    ("ge1000", "1km以上", 1000, None),
+]
+RIVER_GROUPS = [("lt500", "500m未満", 0, 500), ("ge500", "500m以上", 500, None)]
+# OSM の取得範囲（SOURCES.md のクエリの bbox：南, 西, 北, 東）。範囲外の川がより近い可能性がないかの確認に使う
+OSM_BBOX = (35.93, 139.07, 36.02, 139.18)
+OSM_LICENSE = "ODbL-1.0"
+OSM_ATTRIBUTION = "© OpenStreetMap contributors（ODbL）"
+RIVER_DATA_ATTRIBUTION = [
+    "河川：© OpenStreetMap contributors（ODbL 1.0, https://www.openstreetmap.org/copyright）",
+    "人口：国土数値情報（将来推計人口）（CC BY 4.0）を加工して作成",
+]
 
 # 1/4 地域メッシュ（250m）の大きさ：緯度 7.5秒、経度 11.25秒
 MESH_DLAT = 1 / 480
@@ -330,6 +353,143 @@ def build_rivers() -> gpd.GeoDataFrame:
     return gdf
 
 
+# ------------------------------------------------- 横瀬川からの距離（ODbL の派生データ）
+def river_distance(out: gpd.GeoDataFrame, rivers: gpd.GeoDataFrame):
+    """メッシュの中心点から横瀬川の線までの最短直線距離（EPSG:6677、m）で区分し、区分ごとに集計する。
+    町境界で川を切らない（取得した線をそのまま使う）。区分はバッファーとの重なりではなく中心点の距離だけで決める"""
+    riv = rivers[rivers["name"] == RIVER_NAME].to_crs(PROJ_CRS)
+    if riv.empty:
+        sys.exit(f"{RIVER_NAME} の線が OSM データにない")
+    line = linemerge(unary_union(list(riv.geometry)))
+    parts = len(getattr(line, "geoms", [line]))
+    log(f"[river] {RIVER_NAME}: OSM way {len(riv)} 本 → つないで {parts} 本、長さ {line.length:,.1f} m（EPSG:6677）")
+
+    m = out.to_crs(PROJ_CRS)
+    cen = m.geometry.centroid
+    dist = cen.distance(line)
+    # 取得範囲（bbox）の外の川で区分が変わらないか。取得していない way は bbox の完全に外にあるので、
+    # 中心点から bbox の縁までの距離より近くにはない。1km未満のメッシュは「縁までの距離 > 川までの距離」（距離も確定）、
+    # 1km以上のメッシュは「縁までの距離 ≥ 1km」（区分は確定。距離の値は取得範囲内の川までの値）を確かめる
+    s, w, n, e = OSM_BBOX
+    edge = gpd.GeoSeries([box(w, s, e, n).exterior], crs="EPSG:4326").to_crs(PROJ_CRS).iloc[0]
+    edge_d = cen.distance(edge)
+    last_lo = RIVER_BANDS[-1][2]
+    near = dist < last_lo
+    if (edge_d[near] <= dist[near]).any() or (edge_d[~near] < last_lo).any():
+        sys.exit("OSM の取得範囲の外の横瀬川で距離の区分が変わりうるメッシュがある（取得範囲を広げて取り直す必要）")
+    log(f"[river] {last_lo}m未満のメッシュ：bbox の縁までの距離 − 川までの距離 の最小値 {(edge_d - dist)[near].min():,.1f} m（距離も確定）")
+    unsure = out.loc[(~near) & (edge_d <= dist), "MESH_ID"].tolist()
+    log(f"[river] {last_lo}m以上のメッシュ：bbox の縁までの最小距離 {edge_d[~near].min():,.1f} m（区分は確定）。"
+        f"縁の方が近く、距離の値が取得範囲内の川までの値になるメッシュ {len(unsure)} 件：{', '.join(unsure)}")
+
+    def band_of(d: float) -> str:
+        for key, _, lo, hi in RIVER_BANDS:
+            if d >= lo and (hi is None or d < hi):
+                return key
+        raise ValueError(d)
+
+    dm = pd.DataFrame({"MESH_ID": out["MESH_ID"].values, "river_dist_m": dist.values})
+    dm["river_band"] = dm["river_dist_m"].map(band_of)
+    dm["within_500m"] = dm["river_dist_m"] < RIVER_BUFFER_M
+    full = out.drop(columns="geometry").merge(dm, on="MESH_ID", validate="1:1")
+    if len(full) != len(out) or full["river_band"].isna().any():
+        sys.exit("距離の区分に漏れがある")
+
+    town = {str(y): float(out[ptn(y)].sum()) for y in YEARS}
+
+    def block(g: pd.DataFrame) -> dict:
+        pop = {str(y): float(g[ptn(y)].sum()) for y in YEARS}
+        return {
+            "meshes": int(len(g)),
+            "main_meshes": int((~g["isolated"]).sum()),
+            "isolated_meshes": int(g["isolated"].sum()),
+            "zero_by_2070": int((g[ptn(2070)] == 0).sum()),
+            "population": pop,
+            "retention": {y: (v / pop["2020"] if pop["2020"] > 0 else None) for y, v in pop.items()},
+            "share_of_town": {y: (v / town[y] if town[y] > 0 else None) for y, v in pop.items()},
+        }
+
+    def bounds_txt(lo, hi):
+        return f"{lo} m 以上" + (f"・{hi} m 未満" if hi is not None else "")
+
+    bands = [{"key": k, "label": lb, "min_m": lo, "max_m": hi, "range": bounds_txt(lo, hi)} | block(full[full["river_band"] == k]) for k, lb, lo, hi in RIVER_BANDS]
+    groups = []
+    for k, lb, lo, hi in RIVER_GROUPS:
+        sel = (full["river_dist_m"] >= lo) & ((full["river_dist_m"] < hi) if hi is not None else True)
+        groups.append({"key": k, "label": lb, "min_m": lo, "max_m": hi, "range": bounds_txt(lo, hi)} | block(full[sel]))
+
+    # 照合：全メッシュが重複なく1つの区分に入り、区分の人口の合計が全年で町全体と一致する
+    if sum(b["meshes"] for b in bands) != len(out) or sum(g["meshes"] for g in groups) != len(out):
+        sys.exit("距離の区分のメッシュ数の合計が全メッシュ数と合わない")
+    for y in YEARS:
+        for sets in (bands, groups):
+            if abs(sum(b["population"][str(y)] for b in sets) - town[str(y)]) >= TOL:
+                sys.exit(f"{y}: 距離の区分の人口の合計が町全体と合わない")
+
+    within = groups[0]
+    iso_total = int(out["isolated"].sum())
+    summary = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "license": OSM_LICENSE,
+        "license_note": "OpenStreetMap 由来の横瀬川の線を使って作成した派生データのため ODbL 1.0。人口（国土数値情報、CC BY 4.0）とは別のファイルにしている",
+        "attribution": RIVER_DATA_ATTRIBUTION,
+        "river": {
+            "name": RIVER_NAME,
+            "osm_ways": sorted(riv["osm_id"].tolist()),
+            "length_m": round(line.length, 1),
+            "source": OSM_JSON.name,
+        },
+        "method": {
+            "crs": PROJ_CRS,
+            "distance": "250mメッシュの中心点から横瀬川の河川ライン（OSM の name=横瀬川 の way をつないだ線）までの最短直線距離（m）。町境界で線を切らない",
+            "classification": "中心点の距離だけで区分（バッファーとメッシュの重なりは見ない）。各区分は下限以上・上限未満",
+            "buffer_m": RIVER_BUFFER_M,
+            "buffer": "横瀬川の河川ラインから両側 500m（EPSG:6677 で作成）。水文学的な流域界ではない",
+        },
+        "years": YEARS,
+        "town_population": town,
+        "bands": bands,
+        "groups": groups,
+        "insights": {
+            "base_year": 2020,
+            "share_within_500m": within["share_of_town"]["2020"],
+            "meshes_within_500m": within["meshes"],
+            "meshes_total": int(len(out)),
+            "isolated_within_500m": within["isolated_meshes"],
+            "isolated_total": iso_total,
+        },
+        "notes": [
+            "距離は250mメッシュの中心点から河川ラインまでの直線距離。メッシュ内の個々の住民の住所や川からの距離を示すものではない",
+            "500mの範囲は水文学的な流域界ではない",
+            "川との近さが人口減少の原因であるとは言えない",
+            "OpenStreetMap の河川データの整備状況に依存する",
+            "将来推計人口は確定した未来ではない",
+            "人口は小数のまま集計している（画面で表示するときだけ丸める）",
+        ],
+    }
+    for b in bands + groups:
+        log(f"[river] {b['label']}: {b['meshes']} メッシュ（離れた居住地 {b['isolated_meshes']}）、2020年 {b['population']['2020']:.4f}、2070年 {b['population']['2070']:.4f}、維持率 {b['retention']['2070']:.4f}")
+
+    # 出力用：メッシュの中心点（距離を測った点）と距離・区分
+    cen4326 = gpd.GeoSeries(cen.values, crs=PROJ_CRS).to_crs("EPSG:4326")
+    mesh_out = gpd.GeoDataFrame(
+        dm.assign(river_dist_m=dm["river_dist_m"].round(1)),
+        geometry=cen4326.values,
+        crs="EPSG:4326",
+    ).sort_values("MESH_ID").reset_index(drop=True)
+    buf = gpd.GeoDataFrame(
+        {
+            "name": [f"{RIVER_NAME}から{RIVER_BUFFER_M}m未満の範囲"],
+            "buffer_m": [RIVER_BUFFER_M],
+            "license": [OSM_LICENSE],
+            "attribution": [OSM_ATTRIBUTION],
+        },
+        geometry=[line.buffer(RIVER_BUFFER_M, quad_segs=16)],
+        crs=PROJ_CRS,
+    ).to_crs("EPSG:4326")
+    return mesh_out, buf, summary, full
+
+
 def build_stations() -> gpd.GeoDataFrame:
     st = pyogrio.read_dataframe(N02_STATION, encoding="utf-8")
     sel = st[(st["N02_004"] == "西武鉄道") & (st["N02_003"] == "西武秩父線") & (st["N02_005"].isin(["横瀬", "芦ヶ久保"]))].copy()
@@ -471,7 +631,7 @@ def summary(out: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, info: dict, area_inf
     }
 
 
-def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, areas: gpd.GeoDataFrame, area_info: dict) -> str:
+def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, areas: gpd.GeoDataFrame, area_info: dict, river: dict | None = None) -> str:
     ref = gpd.read_file(REF)
     ref["MESH_ID"] = ref["MESH_ID"].astype(str)
     raw_ids, ref_ids = set(out.MESH_ID), set(ref.MESH_ID)
@@ -617,8 +777,32 @@ def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, a
         t = tab[y]
         L.append(f"| {y} | {t['units']} | {t['meshes_with_value']} | {t['small']} | " + " | ".join(str(t["counts"][k]) for k in labels) + " |")
     L.append("- 合算が地区をまたぐ組がある年は、地区ごとの高齢化率にその分の誤差が入る（町全体には影響しない）")
+    if river:
+        L.append("")
+        L.append(f"## 8. 横瀬川からの距離（{river['method']['crs']}、メッシュ中心点 → 河川ライン）")
+        L.append("")
+        L.append(f"- 対象：OSM の name={river['river']['name']} の way {len(river['river']['osm_ways'])} 本（長さ {river['river']['length_m']:,.1f} m）。支流・名前のない水路は含めない")
+        L.append(f"- 区分のメッシュ数の合計：{sum(b['meshes'] for b in river['bands'])}（全 {river['insights']['meshes_total']} メッシュ、重複なし）")
+        L.append(f"- 区分の人口の合計と町全体の差：全{len(YEARS)}年で < {TOL:g}")
+        L.append(f"- ライセンス：{river['license']}（OSM 由来の派生データ）")
+        L.append("")
+        L.append("| 区分 | メッシュ | メインの塊 | 離れた居住地 | 2070年までに推計上0 | 2020年 | 2070年 | 2070年維持率 | 2020年の町全体に占める割合 |")
+        L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for b in river["bands"] + river["groups"]:
+            L.append(
+                f"| {b['label']} | {b['meshes']} | {b['main_meshes']} | {b['isolated_meshes']} | {b['zero_by_2070']} | "
+                f"{b['population']['2020']:.4f} | {b['population']['2070']:.4f} | {b['retention']['2070'] * 100:.1f}% | {b['share_of_town']['2020'] * 100:.1f}% |"
+            )
+        L.append("")
+        L.append("各年の人口（区分ごと）：")
+        L.append("")
+        L.append("| 区分 | " + " | ".join(str(y) for y in YEARS) + " |")
+        L.append("|---|" + "---:|" * len(YEARS))
+        for b in river["bands"]:
+            L.append(f"| {b['label']} | " + " | ".join(f"{b['population'][str(y)]:.2f}" for y in YEARS) + " |")
+        L.append("")
     L.append("")
-    L.append("## 8. 実行ログ")
+    L.append("## 9. 実行ログ")
     L.append("")
     L.append("```")
     L.extend(log_lines)
@@ -644,6 +828,7 @@ def main() -> None:
 
     rivers = build_rivers()
     stations = build_stations()
+    river_mesh, river_buf, river_sum, _ = river_distance(out, rivers)
 
     cols = (
         ["MESH_ID"]
@@ -658,9 +843,12 @@ def main() -> None:
     write_geojson(areas.assign(attribution=AREA_ATTRIBUTION), OUT / "areas.geojson", 6)
     write_geojson(rivers, OUT / "rivers.geojson", 6)
     write_geojson(stations, OUT / "stations.geojson", 6)
+    write_geojson(river_buf, OUT / "yokozegawa_buffer_500m.geojson", 6)
+    write_geojson(river_mesh, OUT / "river_distance_mesh.geojson", 7)
+    (OUT / "river_distance_summary.json").write_text(json.dumps(river_sum, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (OUT / "summary.json").write_text(json.dumps(summary(out, areas, info, area_info), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     log(f"[out] {', '.join(sorted([p.name for p in OUT.iterdir() if p.is_file() and not p.name.startswith('.') and p.name != 'validation.md'] + ['validation.md']))}")
-    (OUT / "validation.md").write_text(validate(out, age, comp, info, areas, area_info), encoding="utf-8")
+    (OUT / "validation.md").write_text(validate(out, age, comp, info, areas, area_info, river_sum), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=ad34de3f";
-import { initYearSlider } from "./controls.js?v=ad34de3f";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=ad34de3f";
-import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=ad34de3f";
+import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setRiverBuffer, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=9d994f8f";
+import { initYearSlider } from "./controls.js?v=9d994f8f";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=9d994f8f";
+import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderRiver, renderTown } from "./panel.js?v=9d994f8f";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -10,6 +10,10 @@ const DATA = {
   rivers: "./data/processed/rivers.geojson",
   stations: "./data/processed/stations.geojson",
   summary: "./data/processed/summary.json",
+  // 横瀬川からの距離の分析（OSM 由来の派生データ、ODbL）。読み込めなくても人口の地図は出す
+  riverBuffer: "./data/processed/yokozegawa_buffer_500m.geojson",
+  riverMesh: "./data/processed/river_distance_mesh.geojson",
+  riverSummary: "./data/processed/river_distance_summary.json",
 };
 
 const INITIAL_PITCH = 45;
@@ -36,7 +40,8 @@ const THEME = new URLSearchParams(location.search).get("theme") === "dark" ? "da
 document.documentElement.classList.toggle("theme-dark", THEME === "dark");
 const MOBILE = window.matchMedia("(max-width: 767px)");
 
-const state = { focus: null, viewTop: false, colorMode: "rate", year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
+const state = { focus: null, viewTop: false, colorMode: "rate", year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP,
+  riverBuffer: null, riverSummary: null, riverBand: null, riverBufferOn: false };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
@@ -97,6 +102,7 @@ function renderPanel() {
   renderAreas($("areaSection"), summary, year);
   renderAging($("agingSection"), summary, year);
   renderClusters($("clusterSection"), summary, year);
+  renderRiver($("riverSection"), state.riverSummary, year);
   syncFocusButtons();
   updatePanelFade();
 }
@@ -108,13 +114,19 @@ function focusFilter(key) {
   if (key.startsWith("area:")) return ["==", ["get", "area"], key.slice(5)];
   if (key === "cluster:isolated") return ["==", ["get", "isolated"], true];
   if (key === "cluster:main") return ["!=", ["get", "isolated"], true];
+  // 横瀬川からの距離の区分：人口のデータには区分を持たせていないので、区分のメッシュ番号の一覧で選ぶ
+  if (key.startsWith("river:")) return ["in", ["get", "MESH_ID"], ["literal", riverIds(key.slice(6))]];
   return null;
+}
+function riverIds(band) {
+  return Object.entries(state.riverBand ?? {}).filter(([, b]) => b === band).map(([id]) => id);
 }
 function focusFeatures(key) {
   const fs = state.mesh.features;
   if (key.startsWith("area:")) return fs.filter((f) => f.properties.area === key.slice(5));
   if (key === "cluster:isolated") return fs.filter((f) => f.properties.isolated);
   if (key === "cluster:main") return fs.filter((f) => !f.properties.isolated);
+  if (key.startsWith("river:")) return fs.filter((f) => state.riverBand?.[f.properties.MESH_ID] === key.slice(6));
   return fs;
 }
 function syncFocusButtons() {
@@ -309,6 +321,36 @@ class ViewToggleControl {
   onRemove() {
     this._el.remove();
   }
+}
+
+// 横瀬川500m圏の表示の切り替え（PC・スマホとも地図右上）。初期は非表示
+class RiverBufferControl {
+  onAdd() {
+    this._el = document.createElement("div");
+    this._el.className = "maplibregl-ctrl maplibregl-ctrl-group river-buffer-ctrl";
+    this._el.innerHTML = '<button type="button" class="river-buffer-btn" id="riverBufferButton" aria-pressed="false"><span class="river-buffer-key" aria-hidden="true"></span>横瀬川500m圏</button>';
+    return this._el;
+  }
+  onRemove() {
+    this._el.remove();
+  }
+}
+
+function initRiverBuffer(map) {
+  const button = $("riverBufferButton");
+  if (!button) return;
+  if (!state.riverBuffer) {
+    button.disabled = true;
+    button.title = "横瀬川500m圏のデータを読み込めませんでした";
+    return;
+  }
+  button.addEventListener("click", () => {
+    state.riverBufferOn = !state.riverBufferOn;
+    button.setAttribute("aria-pressed", String(state.riverBufferOn));
+    setRiverBuffer(map, state.riverBufferOn);
+    // 凡例に「横瀬川から500m未満の範囲」を出す（スマホで凡例が畳まれていても次に開いたときに見える）
+    $("legendBuffer").hidden = !state.riverBufferOn;
+  });
 }
 
 // 初期表示に戻る（PC はズームボタンの下）。視点・角度・色を最初の状態（斜め＋維持率）に戻す
@@ -600,13 +642,24 @@ function hideLoading() {
 async function main() {
   // 人口（メッシュ）と集計は必須。河川・駅・地区境界は個別に読み、失敗しても地図は出す
   const optional = Promise.allSettled([DATA.areas, DATA.rivers, DATA.stations].map(fetchJSON));
+  const riverOptional = Promise.allSettled([DATA.riverBuffer, DATA.riverMesh, DATA.riverSummary].map(fetchJSON));
   const [mesh, summary] = await Promise.all([fetchJSON(DATA.mesh), fetchJSON(DATA.summary)]);
   const [areas, rivers, stations] = (await optional).map((r, i) => {
     if (r.status === "fulfilled") return r.value;
     console.warn(`${["地区境界", "河川", "駅"][i]}を読み込めませんでした`, r.reason);
     return null;
   });
-  Object.assign(state, { mesh, frames: meshFrames(mesh), areas, rivers, stations, summary, years: summary.years });
+  // 横瀬川からの距離の分析：個別に読み、失敗したらその部分（パネルの欄・500m圏のボタン）だけ出さない
+  const [riverBuffer, riverMesh, riverSummary] = (await riverOptional).map((r, i) => {
+    if (r.status === "fulfilled") return r.value;
+    console.warn(`${["横瀬川500m圏", "横瀬川からの距離（メッシュ）", "横瀬川からの距離（集計）"][i]}を読み込めませんでした`, r.reason);
+    return null;
+  });
+  const riverBand = riverMesh ? Object.fromEntries(riverMesh.features.map((f) => [f.properties.MESH_ID, f.properties.river_band])) : null;
+  Object.assign(state, {
+    mesh, frames: meshFrames(mesh), areas, rivers, stations, summary, years: summary.years,
+    riverBuffer, riverSummary: riverMesh && riverSummary ? riverSummary : null, riverBand,
+  });
   renderSummaryBar();
   renderStat();
   renderLegend();
@@ -674,6 +727,7 @@ async function main() {
   }), "top-right");
   map.addControl(new ViewToggleControl(), "top-right");
   map.addControl(new ColorModeControl(), "top-right");
+  map.addControl(new RiverBufferControl(), "top-right");
   window.yokozeMap = map; // デバッグ用
 
   // 下部の操作パネルが帰属表示（出典）を隠さないよう、帰属表示の高さを CSS 変数に入れる
@@ -705,6 +759,7 @@ async function main() {
   initTooltip(map);
   initViewToggle(map, mesh);
   initColorSwitch(map);
+  initRiverBuffer(map);
 
   const selectMesh = (id) => {
     state.selectedId = id;

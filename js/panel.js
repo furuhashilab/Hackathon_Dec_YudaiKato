@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=ad34de3f";
+import { lineChart, toIndex } from "./charts.js?v=9d994f8f";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -119,14 +119,15 @@ export function renderTown(el, summary, year) {
 }
 
 // ------------------------------------------------- 地区別・塊別（指数グラフ＋表）
-function groupTable(rows, year, { aged = false } = {}) {
+function groupTable(rows, year, { aged = false, meshes = false } = {}) {
   return `<table class="panel-table">
-    <thead><tr><th></th><th>${year}年</th><th>2020年比</th>${aged ? "<th>高齢化率</th>" : ""}</tr></thead>
+    <thead><tr><th></th><th>${year}年</th><th>2020年比</th>${aged ? "<th>高齢化率</th>" : ""}${meshes ? "<th>メッシュ</th>" : ""}</tr></thead>
     <tbody>${rows.map((r) => `<tr>
       <th><button type="button" class="series-name" data-focus="${esc(r.focus)}" aria-pressed="false" title="地図で強調"><span class="series-key" style="border-color:${r.color};${r.dash ? "border-style:dashed" : ""}"></span>${esc(r.label)}</button></th>
       <td>${formatPop(r.values[year])}</td>
       <td>${r.values["2020"] > 0 ? `${(((r.values[year] - r.values["2020"]) / r.values["2020"]) * 100).toFixed(1).replace("-", "−")}%` : "—"}</td>
       ${aged ? `<td>${year === 2020 ? "—" : formatPct(r.aged?.[String(year)])}</td>` : ""}
+      ${meshes ? `<td>${r.meshes}</td>` : ""}
     </tr>`).join("")}</tbody></table>`;
 }
 
@@ -178,6 +179,58 @@ export function renderClusters(el, summary, year) {
     ${indexChart(summary, rows, year, "メインの塊と離れた居住地の人口の推移（2020年＝100）")}
     ${groupTable(rows, year)}
     <p class="panel-note">メッシュが辺または角で接してつながる範囲で分けた区分（メインの塊 ${rows[0].meshes}メッシュ、離れた居住地 ${rows[1].meshes}メッシュ・${c.isolated.clusters.length}か所）</p>`;
+}
+
+// ------------------------------------------------- 横瀬川からの距離と人口推移
+/**
+ * river_distance_summary.json（OSM 由来の派生データ）から。読み込めなかったとき（null）は欄ごと隠す。
+ * 数字はすべて集計 JSON から作る（文中の割合・メッシュ数も）
+ */
+export function renderRiver(el, rs, year) {
+  el.hidden = !rs;
+  if (!rs) {
+    el.innerHTML = "";
+    return;
+  }
+  const ins = rs.insights;
+  const last = rs.years.at(-1);
+  const rows = rs.bands.map((b, i) => ({
+    label: b.label,
+    values: b.population,
+    meshes: b.meshes,
+    color: cssVar(`--dist-${i + 1}`),
+    dash: i === rs.bands.length - 1 ? "4 3" : undefined,
+    focus: `river:${b.key}`,
+  }));
+  const max = Math.max(...rows.flatMap((r) => Object.values(r.values)));
+  const step = 10 ** Math.floor(Math.log10(max)); // 目盛りの刻み（例：1,000）
+  const yMax = Math.ceil(max / step) * step;
+  // 2070年の2020年比の幅（区分による違いを数字で示す。近い・遠いの優劣は書かない）
+  const rets = rs.bands.map((b) => b.retention[String(last)] - 1);
+  const lo = Math.min(...rets), hi = Math.max(...rets);
+  const pctTxt = (v) => `${v < 0 ? "−" : "+"}${Math.abs(v * 100).toFixed(1)}%`;
+  el.innerHTML = `
+    <h2 class="panel-h">横瀬川からの距離と人口推移</h2>
+    <div class="river-facts">
+      <p class="river-fact">横瀬町の人口の約${Math.round(ins.share_within_500m * 100)}%が横瀬川500m圏のメッシュに分布<span class="river-fact-sub">${ins.base_year}年。${ins.meshes_total}メッシュ中${ins.meshes_within_500m}メッシュが500m圏</span></p>
+      <p class="river-fact">離れた居住地の${ins.isolated_total}メッシュ中${ins.isolated_within_500m}メッシュも横瀬川500m圏に位置</p>
+    </div>
+    <p class="panel-note">人数（人）。横瀬川までの距離で4つに分けた区分ごとの合計。区分名を押すと地図で強調</p>
+    ${lineChart({
+      years: rs.years,
+      series: rows.map((r) => ({ label: r.label, values: r.values, color: r.color, dash: r.dash })),
+      endLabels: rows.map((r) => [r.label, `${last}年 ${pctChange(r.values[last], r.values["2020"])}`]),
+      endLabelFocus: rows.map((r) => r.focus),
+      selectedYear: year,
+      yMax,
+      yTicks: [0, yMax / 2, yMax],
+      yFormat: (v) => nf.format(v),
+      height: 180,
+      title: `横瀬川からの距離の区分ごとの人口の推移（${rs.years[0]}〜${last}年）`,
+    })}
+    ${groupTable(rows, year, { meshes: true })}
+    <p class="panel-note">${last}年の2020年比は区分によって ${pctTxt(lo)}〜${pctTxt(hi)}。</p>
+    <p class="panel-note">距離は250mメッシュの中心点から横瀬川の線（OpenStreetMap）までの直線距離です。500m圏は水文学的な流域界ではなく、メッシュ内の個々の住民の住所や川からの距離を示すものでもありません。川との近さが人口減少の原因だとは言えません。OSMの河川データの整備状況に依存し、将来推計人口は確定した未来ではありません（「このマップについて」）</p>`;
 }
 
 // ---------------------------------------------------------------- メッシュ詳細

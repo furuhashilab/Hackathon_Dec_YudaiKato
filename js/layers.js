@@ -17,6 +17,8 @@ let agedMap = { breaks: [0.3, 0.4, 0.5, 0.6, 0.7], small_threshold: 5, years: []
 let agedYear = null;
 // 2020年の影と枠を出すか（斜めのとき出す。真上＝傾き5°未満では出さない）
 let shadowVisible = true;
+// 横瀬川から500m未満の範囲（バッファー）を出すか。初期は非表示。背景地図を切り替えても保つ
+let riverBufferOn = false;
 // 上位18ブロックの強調中か（強調中は上位18の柱を2020年の高さで描く）
 let top18On = false;
 // カード・地区名から強調しているメッシュの条件（式）。null なら強調なし。上位18とは同時に使わない
@@ -165,7 +167,7 @@ function zeroFilter(year) {
   return ["==", ["get", `PTN_${year}`], 0];
 }
 
-export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, selectedId = null, top18 = false, summary = null }) {
+export function addDataLayers(map, { mesh, frames, areas, rivers, riverBuffer = null, year, years, selectedId = null, top18 = false, summary = null }) {
   if (summary?.aged_map) agedMap = summary.aged_map;
   if (agedYear === null) agedYear = year;
   meshFeatures = mesh.features;
@@ -180,6 +182,8 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   // 地区境界・河川は読み込めなかったとき（null）は描かない（地図と柱は出す）
   if (areas && !map.getSource("areas")) map.addSource("areas", { type: "geojson", data: areas });
   if (rivers && !map.getSource("rivers")) map.addSource("rivers", { type: "geojson", data: rivers, attribution: RIVER_ATTRIBUTION });
+  // 横瀬川から500m未満の範囲（OSM の線から作った派生データ、ODbL）。読み込めなかったとき（null）は描かない
+  if (riverBuffer && !map.getSource("river-buffer")) map.addSource("river-buffer", { type: "geojson", data: riverBuffer, attribution: RIVER_ATTRIBUTION });
   // promoteId：MESH_ID を feature-state の id にする
   if (!map.getSource("mesh")) map.addSource("mesh", { type: "geojson", data: mesh, attribution: DATA_ATTRIBUTION, promoteId: "MESH_ID" });
   if (!map.getSource("mesh-frame")) map.addSource("mesh-frame", { type: "geojson", data: frames, promoteId: "MESH_ID" });
@@ -194,6 +198,24 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       paint: { "line-color": cssVar("--area-line"), "line-width": 1.2, "line-dasharray": [4, 2] },
     });
   }
+  // 横瀬川500m圏：淡い青の面と細い外周線。河川の線・柱より下に置く
+  if (riverBuffer && !map.getLayer("river-buffer-fill")) {
+    const visibility = riverBufferOn ? "visible" : "none";
+    map.addLayer({
+      id: "river-buffer-fill",
+      type: "fill",
+      source: "river-buffer",
+      layout: { visibility },
+      paint: { "fill-color": cssVar("--river-buffer"), "fill-opacity": cssNumVar("--river-buffer-opacity", 0.12) },
+    });
+    map.addLayer({
+      id: "river-buffer-line",
+      type: "line",
+      source: "river-buffer",
+      layout: { visibility, "line-join": "round" },
+      paint: { "line-color": cssVar("--river-buffer-line"), "line-width": 1, "line-opacity": 0.8 },
+    });
+  }
   if (rivers && !map.getLayer("rivers")) {
     map.addLayer({
       id: "rivers",
@@ -202,8 +224,9 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": cssVar("--river"),
-        "line-width": ["match", ["get", "waterway"], "river", 2.4, 1],
-        "line-opacity": ["match", ["get", "waterway"], "river", 0.9, 0.6],
+        // 横瀬川（本流）は他の川より少し太く・濃く
+        "line-width": ["case", ["==", ["get", "name"], "横瀬川"], 3.2, ["==", ["get", "waterway"], "river"], 2.4, 1],
+        "line-opacity": ["case", ["==", ["get", "name"], "横瀬川"], 1, ["==", ["get", "waterway"], "river"], 0.9, 0.6],
       },
     });
   }
@@ -477,6 +500,14 @@ export function setShadowVisible(map, visible) {
   if (map.getLayer("mesh-pop-outline")) {
     map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
     map.setPaintProperty("mesh-pop-outline", "line-opacity", outlineOpacityExpr());
+  }
+}
+
+/** 横瀬川500m圏の表示・非表示 */
+export function setRiverBuffer(map, on) {
+  riverBufferOn = on;
+  for (const id of ["river-buffer-fill", "river-buffer-line"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   }
 }
 

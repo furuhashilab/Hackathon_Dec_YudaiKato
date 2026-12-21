@@ -45,6 +45,15 @@
   --series-b: #b5651d;      /* 芦ヶ久保地区 */
   --series-main: #3b5b92;
   --series-isolated: #b5651d;
+  /* 横瀬川からの距離の区分（近い→遠い）。順序のある区分なので青の濃淡、1km以上は灰色の点線 */
+  --dist-1: #08306b;   /* 250m未満 */
+  --dist-2: #2f6fb0;   /* 250〜500m */
+  --dist-3: #6aa6d8;   /* 500m〜1km */
+  --dist-4: #8a8a8a;   /* 1km以上 */
+  /* 横瀬川500m圏（淡い青の半透明の面と細い外周線） */
+  --river-buffer: #3d8fd1;
+  --river-buffer-opacity: 0.12;
+  --river-buffer-line: #3d8fd1;
 
   /* ---- UI の色：濃紺とグレー＋アクセント1色 ---- */
   --ui: #1f2a37;            /* ボタンの押下・再生・スライダー・選択状態 */
@@ -454,6 +463,28 @@ body.is-presenting .controls { right: 16px; }
 .line-zero { border-top: 2px dotted var(--zero-line); }
 .line-river { border-top-color: var(--river); }
 .line-area { border-top: 1.5px dashed var(--area-line); }
+.swatch-buffer { background: color-mix(in srgb, var(--river-buffer) 18%, transparent); border: 1px solid var(--river-buffer-line); }
+.legend-buffer { margin-top: 6px; }
+.legend-buffer[hidden] { display: none; }
+
+/* 横瀬川500m圏の切り替え（地図右上。PC は色のボタンの下に同じ幅で、スマホは初期表示に戻るボタンの下） */
+.river-buffer-ctrl { width: 168px; }
+.maplibregl-ctrl.river-buffer-ctrl button.river-buffer-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: auto; min-height: 32px; padding: 0 10px;
+  font: inherit; font-size: var(--fs-1); font-weight: 700; color: var(--ink); white-space: nowrap;
+}
+.river-buffer-key { width: 14px; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--river-buffer) 25%, transparent); border: 1.5px solid var(--river-buffer-line); }
+.maplibregl-ctrl.river-buffer-ctrl button.river-buffer-btn[aria-pressed="true"] { background: var(--ui); color: var(--ui-on); }
+.maplibregl-ctrl.river-buffer-ctrl button.river-buffer-btn[aria-pressed="true"]:not(:disabled):hover { background: var(--ui-hover); }
+.maplibregl-ctrl.river-buffer-ctrl button.river-buffer-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 横瀬川からの距離：分析結果の2枚 */
+.river-facts { display: grid; gap: 8px; margin: 8px 0 12px; }
+.river-fact {
+  margin: 0; padding: 8px 12px; border-left: 3px solid var(--river); border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--river) 7%, transparent); font-weight: 700; line-height: 1.5;
+}
+.river-fact-sub { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--ink-sub); }
 
 /* ホバーのツールチップ（PC） */
 .mesh-tip .maplibregl-popup-content {
@@ -562,6 +593,7 @@ body.is-presenting .controls { right: 16px; }
   .control-row .view-toggle-sheet { padding: 0 8px; }
   .map-note { right: 0; top: calc(var(--top-h) + 52px); max-width: calc(100% - 24px); font-size: var(--fs-1); }
   .view-toggle-ctrl { display: none !important; }
+  .river-buffer-ctrl { width: auto; }
   .view-toggle-sheet { display: inline-block; }
   .legend-title { white-space: nowrap; }
   .legend-items li { white-space: nowrap; gap: 5px; }
@@ -613,6 +645,13 @@ html.theme-dark {
   --series-main: #8fb3f0;
   --series-b: #e0a060;
   --series-isolated: #e0a060;
+  --dist-1: #c6dbef;
+  --dist-2: #8fb3f0;
+  --dist-3: #4f86c6;
+  --dist-4: #9aa0a6;
+  --river-buffer: #6fb3ea;
+  --river-buffer-line: #6fb3ea;
+  --river-buffer-opacity: 0.15;
 }
 html.theme-dark .about a { color: #9cc3ff; }
 html.theme-dark .maplibregl-ctrl-attrib { background: rgba(31, 34, 39, 0.85); color: var(--ink-sub); }
