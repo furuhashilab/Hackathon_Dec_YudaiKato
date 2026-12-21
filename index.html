@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&amp;display=swap">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=5928abf1">
+<link rel="stylesheet" href="./css/style.css?v=31cb0f4e">
 </head>
 <body>
 <header class="site-header">
@@ -32,6 +32,7 @@
 </div>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
+<p class="map-note" id="mapNote" role="status" hidden>高齢化率は2025年以降（2020年は年齢別のデータなし）</p>
 <div class="loading" id="loading" role="status"><span class="spinner" aria-hidden="true"></span><span id="loadingText">読み込み中…</span></div>
 
 <section class="legend" aria-labelledby="legendTitle">
@@ -45,15 +46,21 @@
     <h2 class="legend-title">色：その年の人口</h2>
     <ul class="legend-items" id="popLegendItems"></ul>
   </div>
+  <div class="legend-aged" id="legendAged">
+    <h2 class="legend-title">色：65歳以上の割合（2025年〜）</h2>
+    <ul class="legend-items" id="agedLegendItems"></ul>
+    <p class="legend-aged-note" id="agedLegendNote" hidden>高齢化率は2025年以降</p>
+  </div>
   <details class="legend-more" id="legendMore">
     <summary>詳しく</summary>
     <p class="legend-sub rate-text">残る割合＝2070年の人口÷2020年の人口</p>
     <p class="legend-sub pop-text">1メッシュあたりの人口</p>
+    <p class="legend-sub aged-text">選択した年の65歳以上人口÷総人口。秘匿処理で近隣と合算されたメッシュは同じ値（合算したまとまりで計算）。人口5人未満のまとまりは斜線で、参考値</p>
     <p class="legend-sub legend-height">高さ＝選択した年の人口</p>
     <p class="legend-scale" data-height-scale></p>
-    <p class="legend-sub">右の数字はメッシュ数<span class="pop-text">（<span id="popLegendYear">2020年</span>）</span></p>
+    <p class="legend-sub">右の数字はメッシュ数<span class="pop-text aged-text">（<span id="popLegendYear">2020年</span>）</span></p>
     <ul class="legend-items legend-lines">
-      <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span></li>
+      <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span><span class="aged-text">2020年から減った分（高齢化率の色・半透明）</span></li>
       <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
       <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
       <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
@@ -98,7 +105,7 @@
     <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る</button>
     <div class="color-seg color-seg-sheet" role="group" aria-label="色の意味">
       <span class="color-seg-label">色</span>
-      <span class="color-seg-buttons"><button type="button" data-color-mode="rate" aria-pressed="true">維持率</button><button type="button" data-color-mode="pop" aria-pressed="false">人口</button></span>
+      <span class="color-seg-buttons"><button type="button" data-color-mode="rate" aria-pressed="true">維持率</button><button type="button" data-color-mode="pop" aria-pressed="false">人口</button><button type="button" data-color-mode="aged" aria-pressed="false">高齢化率</button></span>
     </div>
     <button type="button" class="chip-button panel-open" id="panelOpen" aria-controls="panel" aria-expanded="false">グラフと詳細</button>
   </div>
@@ -121,6 +128,7 @@
     <li>地区は、令和2年国勢調査の小地域（大字横瀬・大字芦ケ久保）の境界に、各メッシュの中心点が入るかで分けました。どちらにも入らない1メッシュは最寄りの大字に含めています。表記は駅名に合わせて「芦ヶ久保」に揃えました。「メインの塊／離れた居住地」は、メッシュが辺または角で接してつながる範囲で分けた区分です。メッシュの隣接関係で機械的に分けたもので、実際の集落の範囲とは一致しない場合があります。</li>
     <li>推計データでは、人口の少ないメッシュの年齢別人口は秘匿され、近くのメッシュに合算されています。柱の高さやグラフの人数（総人口）は、この秘匿の影響を受けません。</li>
     <li>高齢化率（65歳以上の割合）は、合算後の年齢別人口から計算しています。2035〜2070年は毎年1組、合算が地区をまたぐため、地区別の高齢化率にはその分の誤差が入ります（町全体の値には影響しません）。メッシュごとの高齢化率は出していません。</li>
+    <li>高齢化率の地図（色のボタンの「高齢化率」）は、選択した年の65歳以上人口÷総人口です。推計データでは人口の少ないメッシュの年齢別人口が秘匿され、近くのメッシュ（合算先）に合算されているため、秘匿されたメッシュと合算先をひとまとまりとして計算し、まとまりの中のメッシュは同じ値・同じ色で塗っています（ツールチップに「近隣◯メッシュと合算した値」と表示）。それ以外はメッシュ単独の値です。まとまりの人口が5人未満のものは、数人の違いで割合が大きく変わるため斜線で示し、参考値としています。2020年は年齢別のデータがないため色を付けていません。年を動かしている途中は前後の5年値の間を補間しています（2020〜2025年の間は2025年の値）。</li>
     <li>2025年の比較に使った7,227人は令和7年国勢調査の速報値（埼玉県、2026年5月20日発表）です。推計の7,422人は160メッシュの合計です。</li>
   </ul>
   <h3>出典</h3>
@@ -137,6 +145,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=5928abf1"></script>
+<script type="module" src="./js/main.js?v=31cb0f4e"></script>
 </body>
 </html>

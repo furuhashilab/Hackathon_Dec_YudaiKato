@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=5928abf1";
+import { lineChart, toIndex } from "./charts.js?v=31cb0f4e";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -181,7 +181,7 @@ export function renderClusters(el, summary, year) {
 }
 
 // ---------------------------------------------------------------- メッシュ詳細
-export function renderMesh(el, summary, props, year) {
+export function renderMesh(el, summary, props, year, agedText = "") {
   // 未選択のときは欄ごと隠す
   el.hidden = !props;
   if (!props) {
@@ -203,6 +203,7 @@ export function renderMesh(el, summary, props, year) {
       <dt>つながり</dt><dd>${props.isolated ? `離れた居住地（${esc(props.cluster)}）` : "メインの塊"}</dd>
       <dt>2070年までの維持率</dt><dd>${props.class === "zero" ? esc(summary.class_labels.zero) : `${formatRate(props.ratio_2070)}（${esc(summary.class_labels[props.class])}）`}</dd>
       ${zeroFrom ? `<dt>推計上0</dt><dd>${zeroFrom}年から</dd>` : ""}
+      ${agedText ? `<dt>高齢化率（${year}年）</dt><dd>${agedText}</dd>` : ""}
     </dl>
     ${lineChart({
       years: summary.years,

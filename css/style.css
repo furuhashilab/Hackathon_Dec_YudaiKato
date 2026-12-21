@@ -16,6 +16,18 @@
   --pop-4: #7a52ad;  /* 50〜100人 */
   --pop-5: #4a1f7a;  /* 100人以上 */
 
+  /* 高齢化率（65歳以上の割合、選択した年）。緑の順序配色6段階。区切りは全年共通（summary.json の aged_map） */
+  /* 淡い側は背景に溶けないよう #c7e9c0 から（#e5f5e0 では淡色地図と見分けにくかった） */
+  --aged-1: #c7e9c0;  /* 30%未満 */
+  --aged-2: #a1d99b;  /* 30〜40% */
+  --aged-3: #74c476;  /* 40〜50% */
+  --aged-4: #41ab5d;  /* 50〜60% */
+  --aged-5: #238b45;  /* 60〜70% */
+  --aged-6: #00441b;  /* 70%以上 */
+  --aged-small: #e4e4e0;  /* 人口が少なく参考値（斜線の地） */
+  --aged-hatch: #9a9a94;  /* 同・斜線 */
+  --aged-none: #ecebe6;   /* 2020年（年齢別のデータなし）：色を付けない */
+
   /* 地図の線・影 */
   /* 2020年から減った分は、その柱の維持率の色を半透明にして描く（灰色の「推計上0」と区別するため）。
      2020年の高さの灰色の枠はギザギザ（Zファイティング）が出るためやめ、その分影を少し濃くした */
@@ -385,19 +397,40 @@ body.is-presenting .controls { right: 16px; }
 .swatch-pop4 { background: var(--pop-4); }
 .swatch-pop5 { background: var(--pop-5); }
 /* 凡例の切り替え：人口モード（is-pop）は人口、維持率モードは維持率 */
-.legend-pop { display: none; }
-.legend.is-pop .legend-pop { display: block; }
-.legend.is-pop .legend-rate { display: none; }
+.legend-pop, .legend-aged { display: none; }
+.legend.is-pop .legend-pop, .legend.is-aged .legend-aged { display: block; }
+.legend.is-pop .legend-rate, .legend.is-aged .legend-rate { display: none; }
 .legend.is-top .tilt-only { display: none; }
-.legend .pop-text, .legend.is-pop .rate-text { display: none; }
-.legend.is-pop .pop-text { display: inline; }
-.legend.is-pop p.pop-text { display: block; }
+.legend .pop-text, .legend .aged-text, .legend.is-pop .rate-text, .legend.is-aged .rate-text { display: none; }
+.legend.is-pop .pop-text, .legend.is-aged .aged-text { display: inline; }
+.legend.is-pop p.pop-text, .legend.is-aged p.aged-text { display: block; }
+.legend.is-aged .line-shadow {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--aged-2) 50%, transparent), color-mix(in srgb, var(--aged-4) 35%, transparent), color-mix(in srgb, var(--aged-6) 35%, transparent));
+}
+.legend-aged-note { margin: 6px 0 0; font-weight: 700; color: var(--ink-sub); }
+.legend-aged.is-2020 .legend-items { opacity: 0.35; }
+.swatch-aged1 { background: var(--aged-1); }
+.swatch-aged2 { background: var(--aged-2); }
+.swatch-aged3 { background: var(--aged-3); }
+.swatch-aged4 { background: var(--aged-4); }
+.swatch-aged5 { background: var(--aged-5); }
+.swatch-aged6 { background: var(--aged-6); }
+.swatch-agedsmall { background: repeating-linear-gradient(135deg, var(--aged-hatch) 0 2px, var(--aged-small) 2px 5px); }
+
+/* 地図の上の注記（高齢化率モードで2020年を選んでいるとき） */
+.map-note {
+  position: absolute; top: calc(var(--top-h) + 12px); left: 0; right: var(--panel-w); z-index: 2; width: max-content; margin: 0 auto;
+  padding: 8px var(--float-pad); font-size: var(--fs-2); font-weight: 700; color: var(--ink); pointer-events: none;
+  background: var(--float-bg); -webkit-backdrop-filter: blur(var(--float-blur)); backdrop-filter: blur(var(--float-blur));
+  border-radius: var(--float-radius); box-shadow: var(--float-shadow);
+}
+.map-note[hidden] { display: none; }
 .legend.is-pop .line-shadow {
   background: linear-gradient(90deg, color-mix(in srgb, var(--pop-1) 65%, transparent), color-mix(in srgb, var(--pop-3) 35%, transparent), color-mix(in srgb, var(--pop-5) 35%, transparent));
 }
 
 /* 色の意味の切り替え（セグメント型）。PC は地図右上の「真上から見る」の下に同じ幅で、スマホは下部パネル */
-.view-toggle-ctrl, .color-seg-ctrl { width: 112px; }
+.view-toggle-ctrl, .color-seg-ctrl { width: 168px; }
 .view-toggle-ctrl .view-toggle-btn { width: 100%; }
 .color-seg { display: inline-flex; flex-direction: column; gap: 3px; }
 .color-seg-ctrl { clear: both; padding: 6px 6px 7px; }
@@ -520,7 +553,10 @@ body.is-presenting .controls { right: 16px; }
   .color-seg-ctrl { display: none !important; }
   .color-seg-sheet { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
   .color-seg-sheet .color-seg-label { color: var(--ink); padding: 0; }
-  .color-seg-sheet .color-seg-buttons button { min-height: 36px; padding: 0 12px; }
+  .color-seg-sheet { gap: 4px; }
+  .color-seg-sheet .color-seg-buttons button { min-height: 36px; padding: 0 6px; }
+  .control-row .view-toggle-sheet { padding: 0 8px; }
+  .map-note { right: 0; top: calc(var(--top-h) + 52px); max-width: calc(100% - 24px); font-size: var(--fs-1); }
   .view-toggle-ctrl { display: none !important; }
   .view-toggle-sheet { display: inline-block; }
   .legend-title { white-space: nowrap; }

@@ -50,6 +50,9 @@ SHICODE = "11361"  # 横瀬町
 YEARS = list(range(2020, 2075, 5))
 AGE_YEARS = YEARS[1:]  # 年齢属性は 2025 年以降のみ
 TOP_N = 18
+# 高齢化率の地図（合算グループ単位）。区切りは全年共通、人口（PT00 の合計）がこれ未満の単位は参考値
+AGED_BREAKS = [0.30, 0.40, 0.50, 0.60, 0.70]
+AGED_SMALL = 5
 TOL = 1e-4
 PROJ_CRS = "EPSG:6677"  # 平面直角座標系 第IX系（距離・重心計算用）
 
@@ -350,6 +353,56 @@ def build_stations() -> gpd.GeoDataFrame:
     return out
 
 
+# ---------------------------------------------- 高齢化率（合算グループ単位）
+def aged_units(out: gpd.GeoDataFrame, age: dict) -> gpd.GeoDataFrame:
+    """
+    メッシュごとに、その年の高齢化率の計算単位の値を付ける（2025年以降）。
+    単位：秘匿で合算された `*` とその合算先 `@` をまとめたグループ（同じ値）、それ以外はメッシュ単独。
+    AGED_20XX＝単位の Σ PTC ÷ Σ PT00（PT00 の合計が0なら null）、AGEDPOP_20XX＝単位の Σ PT00、AGEDN_20XX＝単位のメッシュ数
+    """
+    out = out.copy()
+    for y in AGE_YEARS:
+        gassan = age["gassan_nonnull"][y]
+        if any(age["hitoku_nonnull"][y].get(m) != "*" for m in gassan):
+            sys.exit(f"{y}: 合算先を持つのに '*' でないメッシュがあります")
+        if any(age["hitoku_nonnull"][y].get(t) != "@" for t in gassan.values()):
+            sys.exit(f"{y}: 合算先が '@' ではありません")
+        unit = out["MESH_ID"].map(lambda m: gassan.get(m, m))
+        g = out.groupby(unit)
+        pt00 = unit.map(g[f"_PT00_{y}"].sum())
+        p65 = unit.map(g[f"_P65_{y}"].sum())
+        out[f"AGED_{y}"] = (p65 / pt00).where(pt00 > 0)
+        out[f"AGEDPOP_{y}"] = pt00
+        out[f"AGEDN_{y}"] = unit.map(g.size()).astype(int)
+    return out
+
+
+def aged_unit_table(out: gpd.GeoDataFrame) -> dict:
+    """年ごとの、高齢化率の区分ごとの単位数（参考値＝人口 AGED_SMALL 未満は別に数える）。validation 用"""
+    labels = aged_labels()
+    res = {}
+    for y in AGE_YEARS:
+        # 単位の代表：単独メッシュは自身、グループ（2メッシュ以上）は同じ値・人口を持つので1つにまとめる
+        cols = [f"AGED_{y}", f"AGEDPOP_{y}", f"AGEDN_{y}"]
+        single = out.loc[out[f"AGEDN_{y}"] == 1, cols]
+        grouped = out.loc[out[f"AGEDN_{y}"] > 1, cols].drop_duplicates()
+        if int((grouped[f"AGEDN_{y}"]).sum()) != int((out[f"AGEDN_{y}"] > 1).sum()):
+            sys.exit(f"{y}: 合算グループのまとめ方を確認（メッシュ数が合わない）")
+        units = pd.concat([single, grouped])
+        units = units[units[f"AGED_{y}"].notna()]
+        small = units[f"AGEDPOP_{y}"] < AGED_SMALL
+        idx = np.searchsorted(AGED_BREAKS, units.loc[~small, f"AGED_{y}"].to_numpy(), side="right")
+        counts = {labels[i]: int((idx == i).sum()) for i in range(len(labels))}
+        res[y] = {"units": int(len(units)), "small": int(small.sum()), "counts": counts,
+                  "meshes_with_value": int(out[f"AGED_{y}"].notna().sum())}
+    return res
+
+
+def aged_labels() -> list[str]:
+    b = [round(x * 100) for x in AGED_BREAKS]
+    return [f"{b[0]}%未満"] + [f"{lo}〜{hi}%" for lo, hi in zip(b, b[1:])] + [f"{b[-1]}%以上"]
+
+
 # ------------------------------------------------------------------- outputs
 def aged_rate(g: pd.DataFrame) -> dict:
     """65歳以上人口 / 総数（いずれも秘匿処理後の PTC・PT00 の合計）。2025年以降。"""
@@ -405,13 +458,15 @@ def summary(out: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, info: dict, area_inf
         "class_counts": {k: int((out["class"] == k).sum()) for k in CLASS_ORDER},
         "class_labels": CLASS_LABEL,
         "census_2025_preliminary": CENSUS_2025,
+        "aged_map": {"breaks": AGED_BREAKS, "labels": aged_labels(), "small_threshold": AGED_SMALL, "years": AGE_YEARS},
         "notes": [
             "人口は国土数値情報 250mメッシュ別将来推計人口（R6国政局推計、CC BY 4.0）の PTN_20XX（秘匿を除く総数）の合計。小数のまま保持",
             "2020年は国勢調査に基づく値、2025年以降は推計値",
             "area は令和2年国勢調査の小地域（大字）境界（e-Stat）にメッシュの中心点が入るかで割り当て。どれにも入らないメッシュは最寄りの大字。表示名は 大字横瀬→横瀬地区、大字芦ケ久保→芦ヶ久保地区（表記を「芦ヶ久保」に統一）",
             f"area の境界：{AREA_ATTRIBUTION}",
             "cluster はメッシュ格子の8近傍の連結成分。isolated はメインの塊以外（離れた居住地）",
-            "aged_65_rate は 65歳以上人口÷総数（2025年以降のみ。2020年は年齢属性なし）。秘匿のため近隣メッシュと合算された値を含むので、町全体・地区単位の集計値としてだけ使う",
+            "aged_65_rate は 65歳以上人口÷総数（2025年以降のみ。2020年は年齢属性なし）。秘匿のため近隣メッシュと合算された値を含む",
+            "メッシュの AGED_20XX は高齢化率の計算単位（秘匿で合算された * とその合算先 @ のグループ、それ以外はメッシュ単独）の Σ PTC ÷ Σ PT00。グループ内のメッシュは同じ値。AGEDPOP_20XX は単位の Σ PT00（aged_map.small_threshold 人未満は参考値）、AGEDN_20XX は単位のメッシュ数",
         ],
     }
 
@@ -549,7 +604,18 @@ def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, a
         recv = ", ".join(sorted(m for m, c in age["hitoku_nonnull"][y].items() if c == "@"))
         L.append(f"- {y}：`*` {pairs} ／ `@` {recv}")
     L.append("")
-    L.append("- 高齢化率はメッシュ単位では出力しない。`summary.json` の `aged_65_rate`（町全体・地区ごと、2025年以降）＝ Σ PTC_20XX ÷ Σ PT00_20XX")
+    L.append("- `summary.json` の `aged_65_rate`（町全体・地区ごと、2025年以降）＝ Σ PTC_20XX ÷ Σ PT00_20XX")
+    L.append("- 地図の高齢化率（`AGED_20XX`）は、秘匿で合算された `*` とその合算先 `@` をまとめたグループ単位で計算し、グループ内のメッシュは同じ値。それ以外はメッシュ単独")
+    L.append("")
+    L.append(f"高齢化率の区分ごとの単位数（人口 {AGED_SMALL}人未満の単位は「参考値」として別に数える）：")
+    L.append("")
+    tab = aged_unit_table(out)
+    labels = aged_labels()
+    L.append("| 年 | 単位数 | 値のあるメッシュ | 参考値（" + str(AGED_SMALL) + "人未満） | " + " | ".join(labels) + " |")
+    L.append("|---|---:|---:|---:|" + "---:|" * len(labels))
+    for y in AGE_YEARS:
+        t = tab[y]
+        L.append(f"| {y} | {t['units']} | {t['meshes_with_value']} | {t['small']} | " + " | ".join(str(t["counts"][k]) for k in labels) + " |")
     L.append("- 合算が地区をまたぐ組がある年は、地区ごとの高齢化率にその分の誤差が入る（町全体には影響しない）")
     L.append("")
     L.append("## 8. 実行ログ")
@@ -574,6 +640,7 @@ def main() -> None:
     out, comp, info = assign_clusters(out)
     areas = load_areas()
     out, area_info = assign_areas(out, areas)
+    out = aged_units(out, age)
 
     rivers = build_rivers()
     stations = build_stations()
@@ -581,7 +648,9 @@ def main() -> None:
     cols = (
         ["MESH_ID"]
         + [ptn(y) for y in YEARS]
-        + ["ratio_2070", "class", "zero_from", "rank_2020", "top18", "cluster", "isolated", "area", "area_src", "area_method", "geometry"]
+        + ["ratio_2070", "class", "zero_from", "rank_2020", "top18", "cluster", "isolated", "area", "area_src", "area_method"]
+        + [f"{k}_{y}" for y in AGE_YEARS for k in ("AGED", "AGEDPOP", "AGEDN")]
+        + ["geometry"]
     )
     mesh = out[cols].sort_values("MESH_ID").reset_index(drop=True)
     write_geojson(mesh, OUT / "yokoze_mesh.geojson", 8)

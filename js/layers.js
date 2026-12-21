@@ -10,8 +10,11 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 export const CLASSES = ["ge75", "50to75", "25to50", "lt25", "zero"];
 
-// 色の意味：rate＝2070年までの維持率（メッシュごとに固定）／pop＝選択した年の人口。凡例の切り替えで選ぶ
+// 色の意味：rate＝2070年までの維持率（メッシュごとに固定）／pop＝選択した年の人口／aged＝選択した年の高齢化率。色のボタンで選ぶ
 let colorMode = "rate";
+// 高齢化率の地図の設定（summary.json の aged_map：区切り・参考値にする人口・年）と、表示中の5年（2020年は色を付けない）
+let agedMap = { breaks: [0.3, 0.4, 0.5, 0.6, 0.7], small_threshold: 5, years: [] };
+let agedYear = null;
 // 2020年の影と枠を出すか（斜めのとき出す。真上＝傾き5°未満では出さない）
 let shadowVisible = true;
 // 上位18ブロックの強調中か（強調中は上位18の柱を2020年の高さで描く）
@@ -59,14 +62,57 @@ function popColorExpr(value = POP) {
   POP_BREAKS.forEach((b, i) => step.push(b, cssVar(`--pop-${i + 2}`)));
   return ["case", ["<=", value, 0], cssVar("--class-zero"), step];
 }
-const colorExpr = () => (colorMode === "pop" ? popColorExpr() : classColorExpr());
-// 上位18の柱（強調中）は2020年の高さなので、人口モードの色も2020年の人口で
-const top18ColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : classColorExpr());
+// 高齢化率の色。feature-state の aged（前後の5年値の補間。色を付けないときは −1）と agedSmall（参考値の単位なら 1）
+const AGED = ["coalesce", ["feature-state", "aged"], -1];
+function agedColorExpr() {
+  const step = ["step", AGED, cssVar("--aged-1")];
+  agedMap.breaks.forEach((b, i) => step.push(b, cssVar(`--aged-${i + 2}`)));
+  return ["case", ["<", AGED, 0], cssVar("--aged-none"), ["==", ["coalesce", ["feature-state", "agedSmall"], 0], 1], cssVar("--aged-small"), step];
+}
+/** 高齢化率 r の区分の番号（0〜5。凡例の件数用。式の step と同じ区切り） */
+export function agedClass(r) {
+  const i = agedMap.breaks.findIndex((b) => r < b);
+  return i === -1 ? agedMap.breaks.length : i;
+}
+const colorExpr = () => (colorMode === "pop" ? popColorExpr() : colorMode === "aged" ? agedColorExpr() : classColorExpr());
+// 上位18の柱（強調中）は2020年の高さなので、人口モードの色も2020年の人口で（高齢化率は選択した年の値）
+const top18ColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : colorExpr());
 const columnColorExpr = () => (top18On ? top18ColorExpr() : colorExpr());
-// 2020年の影の色：維持率モードは維持率の色、人口モードは「その柱の2020年の人口の区分の色」（年を動かしても変わらない）
-const shadowColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : classColorExpr());
+// 2020年の影の色：維持率モードは維持率の色、人口モードは「その柱の2020年の人口の区分の色」（年を動かしても変わらない）、
+// 高齢化率モードはその単位の選択した年の高齢化率の色
+const shadowColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : colorExpr());
+
+/** 人口が少なく参考値の単位（選択した5年の値。2020年・高齢化率モード以外は null＝なし） */
+function agedSmallFilter() {
+  if (colorMode !== "aged" || !agedYear || !agedMap.years.includes(agedYear)) return null;
+  return ["all", ["has", `AGED_${agedYear}`], ["!=", ["get", `AGED_${agedYear}`], null], ["<", ["get", `AGEDPOP_${agedYear}`], agedMap.small_threshold]];
+}
+const HATCH = "aged-hatch";
+/** 参考値の単位の斜線（灰色の地に濃い灰色の斜線） */
+function addHatchImage(map) {
+  if (map.hasImage(HATCH)) return;
+  const n = 32;
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const g = c.getContext("2d");
+  g.fillStyle = cssVar("--aged-small");
+  g.fillRect(0, 0, n, n);
+  g.strokeStyle = cssVar("--aged-hatch");
+  g.lineWidth = 5;
+  for (const o of [-n, 0, n]) {
+    g.beginPath();
+    g.moveTo(o, n);
+    g.lineTo(o + n, 0);
+    g.stroke();
+  }
+  map.addImage(HATCH, g.getImageData(0, 0, n, n), { pixelRatio: 2 });
+}
 // 5人未満の輪郭は「真上 × 人口」のときだけ
-const outlineVisibility = () => (colorMode === "pop" && !shadowVisible ? "visible" : "none");
+// 高齢化率モードでも、真上のときは一番淡い区分（30%未満）と2020年の色なしの柱に同じ薄い輪郭を付ける
+const outlineVisibility = () => ((colorMode === "pop" || colorMode === "aged") && !shadowVisible ? "visible" : "none");
+const outlineOpacityExpr = () => (colorMode === "aged"
+  ? ["case", ["all", [">", POP, 0], ["<", AGED, agedMap.breaks[0]], ["!=", ["coalesce", ["feature-state", "agedSmall"], 0], 1]], 1, 0]
+  : ["case", ["all", [">", POP, 0], ["<", POP, POP_BREAKS[0]]], 1, 0]);
 function heightExpr() {
   return ["*", POP, HEIGHT_PER_PERSON];
 }
@@ -119,7 +165,9 @@ function zeroFilter(year) {
   return ["==", ["get", `PTN_${year}`], 0];
 }
 
-export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, selectedId = null, top18 = false }) {
+export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, selectedId = null, top18 = false, summary = null }) {
+  if (summary?.aged_map) agedMap = summary.aged_map;
+  if (agedYear === null) agedYear = year;
   meshFeatures = mesh.features;
   top18On = top18;
   if (!currentYears) {
@@ -191,6 +239,24 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       },
     });
   }
+  // 高齢化率モードで、人口が少なく参考値の単位（斜線）。柱と同じ形・高さで、柱のレイヤからは外す（applyHighlight）
+  addHatchImage(map);
+  if (!map.getLayer("mesh-aged-small")) {
+    map.addLayer({
+      id: "mesh-aged-small",
+      type: "fill-extrusion",
+      source: "mesh",
+      filter: ["==", ["get", "MESH_ID"], ""],
+      layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-pattern": HATCH,
+        "fill-extrusion-height": heightExpr(),
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": 0.92,
+        "fill-extrusion-vertical-gradient": false,
+      },
+    });
+  }
   const shadowVisibility = shadowVisible ? "visible" : "none"; // 真上では2020年の影を出さない
   if (!map.getLayer("mesh-shadow")) {
     map.addLayer({
@@ -219,7 +285,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       paint: {
         "line-color": cssVar("--swatch-border"),
         "line-width": 1,
-        "line-opacity": ["case", ["all", [">", POP, 0], ["<", POP, POP_BREAKS[0]]], 1, 0],
+        "line-opacity": outlineOpacityExpr(),
       },
     });
   }
@@ -303,8 +369,18 @@ function applyHighlight(map) {
     map.setLayoutProperty("mesh-focus", "visibility", focusFilter && !top18On ? "visible" : "none");
     if (focusFilter) map.setFilter("mesh-focus", focusFilter);
   }
+  // 高齢化率モードの参考値の単位は、柱のレイヤから外して斜線のレイヤで描く
+  const small = agedSmallFilter();
+  const both = (a, b) => (a && b ? ["all", a, b] : a ?? b);
+  if (map.getLayer("mesh-aged-small")) {
+    map.setLayoutProperty("mesh-aged-small", "visibility", small ? "visible" : "none");
+    if (small) {
+      map.setFilter("mesh-aged-small", both(target, small));
+      map.setPaintProperty("mesh-aged-small", "fill-extrusion-height", top18On ? HEIGHT_2020 : heightExpr());
+    }
+  }
   if (map.getLayer("mesh-columns")) {
-    map.setFilter("mesh-columns", target);
+    map.setFilter("mesh-columns", both(target, small ? ["!", small] : null));
     map.setPaintProperty("mesh-columns", "fill-extrusion-height", top18On ? HEIGHT_2020 : heightExpr());
     map.setPaintProperty("mesh-columns", "fill-extrusion-color", columnColorExpr());
   }
@@ -335,7 +411,7 @@ export function setSelected(map, meshId) {
 
 /** クリック位置のメッシュの属性（柱、なければ地面の面）。無ければ null */
 export function meshAt(map, point) {
-  const layers = ["mesh-columns", "mesh-columns-dim", "mesh-hit"].filter((id) => map.getLayer(id));
+  const layers = ["mesh-columns", "mesh-aged-small", "mesh-columns-dim", "mesh-hit"].filter((id) => map.getLayer(id));
   const hit = map.queryRenderedFeatures(point, { layers })[0];
   return hit ? hit.properties : null;
 }
@@ -348,10 +424,24 @@ function applyPosition(map) {
   const f = Math.min(1, Math.max(0, currentPos - i0));
   const k0 = `PTN_${years[i0]}`, k1 = `PTN_${years[i0 + 1]}`;
   const hasFrame = !!map.getSource("mesh-frame");
+  // 高齢化率：表示中の5年が年齢別のデータのない年（2020年）なら色を付けない（−1）。
+  // それ以外は前後の5年値の直線補間。2020〜2025年の間は2025年の値。片方が無い（推計上0）ときはもう片方
+  const shownYear = years[Math.round(currentPos)];
+  const hasAge = (y) => agedMap.years.includes(y);
+  const ya = hasAge(years[i0]) ? years[i0] : years[i0 + 1];
+  const fa = hasAge(years[i0]) ? f : 1;
   for (const feat of meshFeatures) {
     const p = feat.properties;
     const pop = p[k0] * (1 - f) + p[k1] * f;
-    map.setFeatureState({ source: "mesh", id: p.MESH_ID }, { pop });
+    let aged = -1;
+    let agedSmall = 0;
+    if (hasAge(shownYear)) {
+      const a0 = p[`AGED_${ya}`], a1 = p[`AGED_${years[i0 + 1]}`];
+      const v = a0 == null ? a1 : a1 == null ? a0 : a0 * (1 - fa) + a1 * fa;
+      if (v != null) aged = v;
+      agedSmall = p[`AGED_${shownYear}`] != null && p[`AGEDPOP_${shownYear}`] < agedMap.small_threshold ? 1 : 0;
+    }
+    map.setFeatureState({ source: "mesh", id: p.MESH_ID }, { pop, aged, agedSmall });
     if (hasFrame) map.setFeatureState({ source: "mesh-frame", id: p.MESH_ID }, { pop });
   }
 }
@@ -370,17 +460,30 @@ export function setPosition(map, years, pos) {
 export function setColorMode(map, mode) {
   if (mode === colorMode) return;
   colorMode = mode;
+  applyHighlight(map); // 参考値の斜線のレイヤの表示（高齢化率モードだけ）
   if (map.getLayer("mesh-columns")) map.setPaintProperty("mesh-columns", "fill-extrusion-color", columnColorExpr());
   if (map.getLayer("mesh-columns-dim")) map.setPaintProperty("mesh-columns-dim", "fill-extrusion-color", colorExpr());
   if (map.getLayer("mesh-shadow")) map.setPaintProperty("mesh-shadow", "fill-extrusion-color", shadowColorExpr());
-  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
+  if (map.getLayer("mesh-pop-outline")) {
+    map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
+    map.setPaintProperty("mesh-pop-outline", "line-opacity", outlineOpacityExpr());
+  }
 }
 
 /** 2020年の影の表示（斜め＝表示、真上＝非表示） */
 export function setShadowVisible(map, visible) {
   shadowVisible = visible;
   if (map.getLayer("mesh-shadow")) map.setLayoutProperty("mesh-shadow", "visibility", visible ? "visible" : "none");
-  if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
+  if (map.getLayer("mesh-pop-outline")) {
+    map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
+    map.setPaintProperty("mesh-pop-outline", "line-opacity", outlineOpacityExpr());
+  }
+}
+
+/** 高齢化率の参考値（斜線）の単位を、表示中の5年に合わせる */
+export function setAgedYear(map, year) {
+  agedYear = year;
+  applyHighlight(map);
 }
 
 /** 「選択した年に推計上0」の点線を、表示中の5年に合わせる */

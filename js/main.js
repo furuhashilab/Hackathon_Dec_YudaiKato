@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=5928abf1";
-import { initYearSlider } from "./controls.js?v=5928abf1";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=5928abf1";
-import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=5928abf1";
+import { addAreaLabels, addDataLayers, addStationLabels, agedClass, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setAgedYear, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=31cb0f4e";
+import { initYearSlider } from "./controls.js?v=31cb0f4e";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=31cb0f4e";
+import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=31cb0f4e";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -78,6 +78,13 @@ function renderStat() {
   $("statDiff").textContent = state.year === 2020 ? "" : `2020年比 ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(1)}%`;
 }
 
+/** メッシュ詳細に出す高齢化率の文（値が無い年は説明） */
+function agedText(p, year) {
+  if (!p) return "";
+  if (!state.summary.aged_map.years.includes(year)) return "2025年以降のみ（2020年は年齢別のデータなし）";
+  return agedInfo(p, year).text ?? "—（推計上0）";
+}
+
 function selectedProps() {
   if (!state.selectedId) return null;
   return state.mesh.features.find((f) => f.properties.MESH_ID === state.selectedId)?.properties ?? null;
@@ -85,7 +92,7 @@ function selectedProps() {
 
 function renderPanel() {
   const { summary, year } = state;
-  renderMesh($("meshSection"), summary, selectedProps(), year);
+  renderMesh($("meshSection"), summary, selectedProps(), year, agedText(selectedProps(), year));
   renderTown($("townSection"), summary, year);
   renderAreas($("areaSection"), summary, year);
   renderAging($("agingSection"), summary, year);
@@ -169,6 +176,31 @@ function renderPopLegend() {
     (c) => `<li><span class="swatch swatch-${c.key}" aria-hidden="true"></span>${c.label}<span class="legend-count">${n[c.key]}メッシュ</span></li>`,
   ).join("");
   $("popLegendYear").textContent = `${state.year}年`;
+  renderAgedLegend();
+}
+
+// 高齢化率の凡例：区分ごとのメッシュ数（表示中の5年）。2020年は年齢別のデータがないので数えず、注記を出す
+function renderAgedLegend() {
+  const { aged_map: am } = state.summary;
+  const has = am.years.includes(state.year);
+  const n = Array(am.labels.length).fill(0);
+  let small = 0;
+  if (has) {
+    for (const { properties: p } of state.mesh.features) {
+      const v = p[`AGED_${state.year}`];
+      if (v == null) continue;
+      if (p[`AGEDPOP_${state.year}`] < am.small_threshold) small++;
+      else n[agedClass(v)]++;
+    }
+  }
+  const count = (k) => `<span class="legend-count">${has ? `${k}メッシュ` : "—"}</span>`;
+  $("agedLegendItems").innerHTML =
+    am.labels.map((label, i) => `<li><span class="swatch swatch-aged${i + 1}" aria-hidden="true"></span>${label}${count(n[i])}</li>`).join("") +
+    `<li><span class="swatch swatch-agedsmall" aria-hidden="true"></span>人口が少なく参考値${count(small)}</li>`;
+  $("legendAged").classList.toggle("is-2020", !has);
+  $("agedLegendNote").hidden = has;
+  // 地図の上の注記：高齢化率モードで、年齢別のデータのない年を選んでいるとき
+  $("mapNote").hidden = !(state.colorMode === "aged" && !has);
 }
 
 /** 見る角度（真上／斜め）：2020年の影と枠の表示と、角度ボタンの表示だけを変える（色は変えない） */
@@ -217,6 +249,8 @@ function applyColorMode(map, mode, { fade = false } = {}) {
   if (fade && changed) fadeMap(map, () => setColorMode(map, mode));
   else setColorMode(map, mode);
   document.querySelector(".legend").classList.toggle("is-pop", mode === "pop");
+  document.querySelector(".legend").classList.toggle("is-aged", mode === "aged");
+  renderAgedLegend();
   for (const b of document.querySelectorAll("[data-color-mode]")) {
     b.setAttribute("aria-pressed", String(b.dataset.colorMode === mode));
   }  refreshTooltip();
@@ -312,7 +346,8 @@ class ColorModeControl {
     this._el.innerHTML =
       '<span class="color-seg-label">色</span><span class="color-seg-buttons">' +
       '<button type="button" data-color-mode="rate" aria-pressed="true">維持率</button>' +
-      '<button type="button" data-color-mode="pop" aria-pressed="false">人口</button></span>';
+      '<button type="button" data-color-mode="pop" aria-pressed="false">人口</button>' +
+      '<button type="button" data-color-mode="aged" aria-pressed="false">高齢化率</button></span>';
     return this._el;
   }
   onRemove() {
@@ -363,13 +398,31 @@ function tooltipHTML(p) {
   const popItem = POP_CLASSES.find((c) => c.key === popClass(v));
   // 人口モードでは、選択した年の人口の区分の色見本を付ける（地図の柱の色と同じ）
   const popSwatch = state.colorMode === "pop" ? `<span class="swatch swatch-${popItem.key}" aria-hidden="true" title="${popItem.label}"></span>` : "";
+  const aged = agedInfo(p, year);
   const rate = p.class === "zero"
     ? summary.class_labels.zero
     : `維持率 <b class="tip-num">${formatRate(p.ratio_2070)}</b>（${summary.class_labels[p.class]}）`;
   return `<div class="tip-area">${p.area}</div>` +
     `<div class="tip-row">${popSwatch}${year}年 <b>${formatPop(v)}</b></div>` +
     (year === 2070 ? "" : `<div class="tip-row tip-sub">2070年 ${formatPop(p.PTN_2070)}</div>`) +
-    `<div class="tip-class"><span class="swatch swatch-${p.class}" aria-hidden="true"></span>${rate}</div>`;
+    `<div class="tip-class"><span class="swatch swatch-${p.class}" aria-hidden="true"></span>${rate}</div>` +
+    (aged ? `<div class="tip-class">${state.colorMode === "aged" ? aged.swatch : ""}${aged.html}</div>` : "");
+}
+
+/**
+ * メッシュの選択した年の高齢化率の表示（ツールチップ・メッシュ詳細で共通）。2020年や値が無いときも文で返す。
+ * 合算グループなら「近隣◯メッシュと合算した値」、人口5人未満の単位なら「人口が少なく参考値」
+ */
+function agedInfo(p, year) {
+  const am = state.summary.aged_map;
+  if (!am.years.includes(year)) return { html: "高齢化率は2025年以降", swatch: "" };
+  const v = p[`AGED_${year}`];
+  if (v == null) return { html: "高齢化率 —（推計上0）", swatch: "" };
+  const n = p[`AGEDN_${year}`];
+  const small = p[`AGEDPOP_${year}`] < am.small_threshold;
+  const notes = [n > 1 ? `近隣${n - 1}メッシュと合算した値` : "", small ? "人口が少なく参考値" : ""].filter(Boolean).join("・");
+  const swatch = `<span class="swatch swatch-${small ? "agedsmall" : `aged${agedClass(v) + 1}`}" aria-hidden="true"></span>`;
+  return { html: `高齢化率 <b class="tip-num">${formatRate(v)}</b>${notes ? `（${notes}）` : ""}`, text: `${formatRate(v)}${notes ? `（${notes}）` : ""}`, swatch };
 }
 
 function initTooltip(map) {
@@ -654,7 +707,7 @@ async function main() {
   const selectMesh = (id) => {
     state.selectedId = id;
     setSelected(map, id);
-    renderMesh($("meshSection"), summary, selectedProps(), state.year);
+    renderMesh($("meshSection"), summary, selectedProps(), state.year, agedText(selectedProps(), state.year));
     if (id) {
       if (MOBILE.matches) setSheetOpen(true);
       $("meshSection").scrollIntoView({ block: "start", behavior: "smooth" }); // 詳細をパネルの上端に（カードの直下）
@@ -680,6 +733,7 @@ async function main() {
     onYear: (year) => {
       state.year = year;
       setZeroYear(map, year);
+      setAgedYear(map, year);
       renderPopLegend();
       renderStat();
       renderPanel();
