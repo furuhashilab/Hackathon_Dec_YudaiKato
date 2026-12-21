@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=818e79e0";
-import { initYearSlider } from "./controls.js?v=818e79e0";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=818e79e0";
-import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=818e79e0";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=06163136";
+import { initYearSlider } from "./controls.js?v=06163136";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=06163136";
+import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=06163136";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -170,13 +170,20 @@ const pctText = (to, from) => {
   return `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(1)}%`;
 };
 
-// 結論バー：数値は summary.json から
+/** 減少率（0〜1）を「n割以上」に。切り捨てなので「以上」が必ず正しい（例：0.632 → 6割以上） */
+const declineWari = (to, from) => `${Math.floor(((from - to) / from) * 10)}割以上`;
+
+// 見出し：数値と「n割以上」の表現は summary.json から計算する
 function renderSummaryBar() {
   const { town, clusters } = state.summary;
   const p20 = town.population["2020"], p70 = town.population["2070"];
   const iso = clusters.isolated.population;
-  $("summaryMain").innerHTML =
-    `横瀬町の人口 <b>${nf.format(Math.round(p20))}人</b>（2020年）→ <b>${nf.format(Math.round(p70))}人</b>（2070年推計、${pctText(p70, p20)}）｜離れた居住地は <b>${pctText(iso["2070"], iso["2020"])}</b>`;
+  const span = Number(state.summary.years.at(-1)) - Number(state.summary.years[0]);
+  const verb = p70 < p20 ? `${declineWari(p70, p20)}減る` : `${pctText(p70, p20)}`;
+  $("summaryHead").textContent = `横瀬町の人口は、${span}年で${verb}`;
+  // 区切りごとに折り返す（途中で切れないように）
+  $("summarySub").innerHTML =
+    `<span class="nowrap">${nf.format(Math.round(p20))}人（2020年）→ ${nf.format(Math.round(p70))}人（2070年推計）</span>｜<span class="nowrap">離れた居住地は${declineWari(iso["2070"], iso["2020"])}減</span>`;
   // バーの高さ（折り返しで変わる）を CSS 変数に入れ、地図・パネル・凡例の上端をそろえる
   const bar = $("summaryBar");
   const setH = () => document.documentElement.style.setProperty("--bar-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);

@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=818e79e0">
+<link rel="stylesheet" href="./css/style.css?v=06163136">
 </head>
 <body>
 <header class="site-header">
@@ -20,10 +20,10 @@
   <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog" aria-label="このマップについて"><span class="about-long">このマップについて</span><span class="about-short" aria-hidden="true">?</span></button>
 </header>
 
-<p class="summary-bar" id="summaryBar" aria-live="off">
-  <span class="summary-main" id="summaryMain">横瀬町の人口</span>
-  <span class="summary-source">国土数値情報 将来推計人口（令和6年推計）</span>
-</p>
+<div class="summary-bar" id="summaryBar">
+  <h2 class="summary-head" id="summaryHead">横瀬町の人口</h2>
+  <p class="summary-sub"><span id="summarySub"></span><span class="summary-sep" aria-hidden="true">｜</span><span class="summary-source nowrap">国土数値情報 将来推計人口（令和6年推計）</span></p>
+</div>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
 <div class="loading" id="loading" role="status"><span class="spinner" aria-hidden="true"></span><span id="loadingText">読み込み中…</span></div>
@@ -32,25 +32,27 @@
   <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
   <div class="legend-body" id="legendBody">
   <div class="legend-rate">
-    <h2 class="legend-title" id="legendTitle">色＝2070年までにどれだけ残るか</h2>
-    <p class="legend-sub">（維持率＝2070年人口÷2020年人口）</p>
-    <p class="legend-sub legend-height">高さ＝選択した年の人口</p>
-    <p class="legend-scale" data-height-scale></p>
+    <h2 class="legend-title" id="legendTitle">色：2070年まで残る割合</h2>
     <ul class="legend-items" id="legendItems"></ul>
   </div>
   <div class="legend-pop">
-    <h2 class="legend-title">色＝選択した年の人口</h2>
-    <p class="legend-sub">（1メッシュあたり）</p>
-    <p class="legend-scale" data-height-scale></p>
-    <p class="legend-sub legend-height"><span id="popLegendYear">2020年</span>のメッシュ数</p>
+    <h2 class="legend-title">色：その年の人口</h2>
     <ul class="legend-items" id="popLegendItems"></ul>
   </div>
-  <ul class="legend-items legend-lines">
-    <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span></li>
-    <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
-    <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
-    <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
-  </ul>
+  <details class="legend-more" id="legendMore">
+    <summary>詳しく</summary>
+    <p class="legend-sub rate-text">残る割合＝2070年の人口÷2020年の人口</p>
+    <p class="legend-sub pop-text">1メッシュあたりの人口</p>
+    <p class="legend-sub legend-height">高さ＝選択した年の人口</p>
+    <p class="legend-scale" data-height-scale></p>
+    <p class="legend-sub">右の数字はメッシュ数<span class="pop-text">（<span id="popLegendYear">2020年</span>）</span></p>
+    <ul class="legend-items legend-lines">
+      <li class="tilt-only"><span class="line-sample line-shadow" aria-hidden="true"></span><span class="rate-text">2020年から減った分（半透明）</span><span class="pop-text">2020年から減った分（2020年の人口の色・半透明）</span></li>
+      <li><span class="line-sample line-zero" aria-hidden="true"></span>選択した年に推計上0</li>
+      <li><span class="line-sample line-river" aria-hidden="true"></span>河川</li>
+      <li><span class="line-sample line-area" aria-hidden="true"></span>地区（大字）の境界</li>
+    </ul>
+  </details>
   </div>
 </section>
 
@@ -76,7 +78,8 @@
     <span class="stat-diff" id="statDiff"></span>
   </div>
   <div class="slider-row">
-    <button type="button" class="play-button" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生">▶</button>
+    <button type="button" class="play-button is-pulsing" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生" aria-describedby="playHint">▶</button>
+    <span class="play-hint" id="playHint"><span class="nowrap">2070年までの</span><span class="nowrap">変化を再生</span></span>
     <div class="slider-wrap">
       <input type="range" id="yearSlider" min="0" max="10" step="1" value="0" list="yearTicks" aria-label="年">
       <datalist id="yearTicks"></datalist>
@@ -126,6 +129,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=818e79e0"></script>
+<script type="module" src="./js/main.js?v=06163136"></script>
 </body>
 </html>

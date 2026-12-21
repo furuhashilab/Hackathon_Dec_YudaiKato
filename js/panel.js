@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=818e79e0";
+import { lineChart, toIndex } from "./charts.js?v=06163136";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -47,6 +47,7 @@ export function renderInsights(el, summary, mesh) {
   const zeroIso = zero.filter((f) => f.properties.isolated).length;
   const card = (key, title, figure, sub) => `
     <button type="button" class="insight" data-focus="${esc(key)}" aria-pressed="false">
+      <span class="insight-go">地図で見る ›</span>
       <span class="insight-title">${title}</span>
       <span class="insight-figure">${figure}</span>
       <span class="insight-sub">${sub}</span>
@@ -57,8 +58,7 @@ export function renderInsights(el, summary, mesh) {
       ${card("town", "町全体", `${nf.format(Math.round(town["2020"]))}人→${nf.format(Math.round(town["2070"]))}人`, `2020→2070年 ${pct(town["2070"], town["2020"])}`)}
       ${card(`area:${area}`, `${area}<span class="insight-note">（横瀬川の上流側）</span>`, pct(ap["2070"], ap["2020"]), "2020→2070年")}
       ${card("cluster:isolated", "離れた居住地", pct(iso["2070"], iso["2020"]), `推計上0の${zero.length}メッシュのうち${zeroIso}`)}
-    </div>
-    <p class="panel-note">カードを押すと、該当するメッシュを地図で強調します（もう一度押すと解除）</p>`;
+    </div>`;
 }
 
 // ---------------------------------------------------------------- 町全体
@@ -147,12 +147,12 @@ export function renderClusters(el, summary, year) {
 
 // ---------------------------------------------------------------- メッシュ詳細
 export function renderMesh(el, summary, props, year) {
+  // 未選択のときは欄ごと隠す
+  el.hidden = !props;
   if (!props) {
-    el.classList.add("is-hint");
-    el.innerHTML = `<p class="mesh-hint">地図の柱をクリックすると、メッシュの詳細が出ます</p>`;
+    el.innerHTML = "";
     return;
   }
-  el.classList.remove("is-hint");
   const values = Object.fromEntries(summary.years.map((y) => [y, props[`PTN_${y}`]]));
   const now = values[year];
   const zeroFrom = props.zero_from;

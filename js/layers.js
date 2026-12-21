@@ -90,9 +90,9 @@ function shadowHeightExpr() {
 
 const DIM_OPACITY = 0.25;
 
-// 2020年の高さの位置に付ける細い線。メッシュの外周だけの枠（中を抜いた多角形）を厚み CAP_M で持ち上げる。
-// 板にすると斜め上から天面が見えて蓋のように見えるため枠にする。減った分のないメッシュには描かない
-const CAP_M = 6;
+// メッシュの外周だけの枠（中を抜いた多角形）。上位18の柱の頭の黄色の枠に使う
+// （2020年の高さの灰色の枠は、影の天面と重なってギザギザ（Zファイティング）が出るためやめた）
+const TOP18_CAP_M = 12; // 上位18の黄色の枠の厚み（m）
 const FRAME_INSET = 0.08; // 枠の幅＝メッシュの一辺の8%（約20m）
 
 /** 各メッシュの外周の枠（外側の四角形から内側の四角形を抜いた多角形）。属性はそのまま引き継ぐ */
@@ -109,9 +109,6 @@ export function meshFrames(mesh) {
       return { type: "Feature", properties: f.properties, geometry: { type: "Polygon", coordinates: [outer, inner] } };
     }),
   };
-}
-function capBaseExpr() {
-  return ["case", noLoss(), 0, ["max", ["-", HEIGHT_2020, CAP_M], heightExpr()]];
 }
 const cssNumVar = (name, fallback) => {
   const v = parseFloat(cssVar(name));
@@ -194,7 +191,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       },
     });
   }
-  const shadowVisibility = shadowVisible ? "visible" : "none"; // 真上では影と2020年の枠を出さない
+  const shadowVisibility = shadowVisible ? "visible" : "none"; // 真上では2020年の影を出さない
   if (!map.getLayer("mesh-shadow")) {
     map.addLayer({
       id: "mesh-shadow",
@@ -207,22 +204,6 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
         "fill-extrusion-height": shadowHeightExpr(),
         "fill-extrusion-base": shadowBaseExpr(),
         "fill-extrusion-opacity": cssNumVar("--shadow-2020-opacity", 0.2),
-        "fill-extrusion-vertical-gradient": false,
-      },
-    });
-  }
-  if (!map.getLayer("mesh-shadow-cap")) {
-    map.addLayer({
-      id: "mesh-shadow-cap",
-      type: "fill-extrusion",
-      source: "mesh-frame",
-      ...(top18 ? { filter: NOT_TOP18 } : {}),
-      layout: { visibility: shadowVisibility },
-      paint: {
-        "fill-extrusion-color": cssVar("--shadow-cap"),
-        "fill-extrusion-height": shadowHeightExpr(),
-        "fill-extrusion-base": capBaseExpr(),
-        "fill-extrusion-opacity": 0.9,
         "fill-extrusion-vertical-gradient": false,
       },
     });
@@ -277,7 +258,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       paint: {
         "fill-extrusion-color": cssVar("--top18"),
         "fill-extrusion-height": ["+", HEIGHT_2020, 2],
-        "fill-extrusion-base": ["max", 0, ["-", HEIGHT_2020, CAP_M * 2]],
+        "fill-extrusion-base": ["max", 0, ["-", HEIGHT_2020, TOP18_CAP_M]],
         "fill-extrusion-opacity": 1,
         "fill-extrusion-vertical-gradient": false,
       },
@@ -331,10 +312,8 @@ function applyHighlight(map) {
     map.setLayoutProperty("mesh-columns-dim", "visibility", target ? "visible" : "none");
     if (target) map.setFilter("mesh-columns-dim", ["!", target]);
   }
-  // 2020年の影と枠は、上位18（すでに2020年の高さ）には描かない
-  for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
-    if (map.getLayer(id)) map.setFilter(id, top18On ? NOT_TOP18 : null);
-  }
+  // 2020年の影は、上位18（すでに2020年の高さ）には描かない
+  if (map.getLayer("mesh-shadow")) map.setFilter("mesh-shadow", top18On ? NOT_TOP18 : null);
 }
 
 export function setTop18(map, on) {
@@ -397,12 +376,10 @@ export function setColorMode(map, mode) {
   if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
 }
 
-/** 2020年の影と枠の表示（斜め＝表示、真上＝非表示） */
+/** 2020年の影の表示（斜め＝表示、真上＝非表示） */
 export function setShadowVisible(map, visible) {
   shadowVisible = visible;
-  for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
-  }
+  if (map.getLayer("mesh-shadow")) map.setLayoutProperty("mesh-shadow", "visibility", visible ? "visible" : "none");
   if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
 }
 

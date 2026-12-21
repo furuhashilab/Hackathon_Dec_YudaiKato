@@ -90,6 +90,9 @@ export function initYearSlider({ years, initialYear, onPosition, onYear }) {
   };
 
   const play = () => {
+    // 最初に再生したら、ボタンの光と横の一言を消す
+    playButton.classList.remove("is-pulsing");
+    document.getElementById("playHint")?.remove();
     if (pos >= last - 1e-6) setPos(0); // 2070年で止まっているときは 2020年から
     setPlaying(true);
     if (reducedMotion()) {

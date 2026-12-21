@@ -43,7 +43,7 @@ const cssNum = (name, fallback) => {
 export function muteBasemap(map, key) {
   if (key === "pale" && map.getLayer("pale")) {
     map.setPaintProperty("pale", "raster-saturation", cssNum("--basemap-saturation", -1));
-    map.setPaintProperty("pale", "raster-opacity", cssNum("--basemap-opacity", 0.55));
+    map.setPaintProperty("pale", "raster-opacity", cssNum("--basemap-opacity", 0.4));
     map.setPaintProperty("pale", "raster-brightness-max", cssNum("--basemap-brightness-max", 1));
     return;
   }
