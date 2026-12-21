@@ -466,6 +466,7 @@ body.is-presenting .controls { right: 16px; }
   .summary-sub { grid-area: sub; margin-top: 2px; }
   .summary-sub .sep-src { display: none; } /* 出典は2行目に */
   .summary-sub .summary-src { display: block; }
+  .summary-aging { display: none; }
   .summary-head { font-size: var(--fs-3); }
   .summary-big { font-size: var(--fs-4); }
   .stat-year { font-size: var(--fs-3); }

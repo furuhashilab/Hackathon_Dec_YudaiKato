@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=3beb67a7";
-import { initYearSlider } from "./controls.js?v=3beb67a7";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=3beb67a7";
-import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=3beb67a7";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=5928abf1";
+import { initYearSlider } from "./controls.js?v=5928abf1";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=5928abf1";
+import { formatPop, formatRate, renderAging, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=5928abf1";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -88,6 +88,7 @@ function renderPanel() {
   renderMesh($("meshSection"), summary, selectedProps(), year);
   renderTown($("townSection"), summary, year);
   renderAreas($("areaSection"), summary, year);
+  renderAging($("agingSection"), summary, year);
   renderClusters($("clusterSection"), summary, year);
   syncFocusButtons();
   updatePanelFade();
@@ -118,6 +119,13 @@ function syncFocusButtons() {
 }
 
 function initFocus(map) {
+  // 高齢化率のタイル：パネルのグラフへ移動（スマホはシートを開く）
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-scroll]");
+    if (!el) return;
+    if (MOBILE.matches) setSheetOpen(true);
+    $(el.dataset.scroll).scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  });
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-focus]");
     if (!el) return;
@@ -241,7 +249,10 @@ function renderSummaryBar() {
   const sep = '<span class="summary-sep" aria-hidden="true">｜</span>';
   $("summarySub").innerHTML =
     `<span class="nowrap">${nf.format(Math.round(p0))}人 → ${nf.format(Math.round(p1))}人</span>${sep}` +
-    `<span class="nowrap">離れた居住地は${declineWari(iso[String(last)], iso[String(first)])}減</span>${sep.replace("summary-sep", "summary-sep sep-src")}` +
+    `<span class="nowrap">離れた居住地は${declineWari(iso[String(last)], iso[String(first)])}減</span>` +
+    // 高齢化率は PC だけ（スマホでは補足が3行になるため出さない）
+    `<span class="summary-aging">${sep}<span class="nowrap">高齢化率は${Math.round(town.aged_65_rate[String(last)] * 100)}%に</span></span>` +
+    `${sep.replace("summary-sep", "summary-sep sep-src")}` +
     `<span class="nowrap summary-src">出典：国土数値情報 将来推計人口（令和6年推計）</span>`;
   const pct = pctText(p1, p0);
   $("summaryBig").innerHTML = withUnit(pct.slice(0, -1), "%");

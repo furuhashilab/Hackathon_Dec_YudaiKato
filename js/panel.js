@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=3beb67a7";
+import { lineChart, toIndex } from "./charts.js?v=5928abf1";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -67,6 +67,11 @@ export function renderInsights(el, summary, mesh) {
   const zero = mesh.features.filter((f) => f.properties.class === "zero");
   const zeroIso = zero.filter((f) => f.properties.isolated).length;
   const span = `${first}→${last}年`;
+  // 高齢化率（65歳以上の割合）。年齢別のデータは2025年以降のみ
+  const ageYears = years.filter((y) => summary.town.aged_65_rate[String(y)] !== undefined);
+  const a0 = ageYears[0], a1 = ageYears.at(-1);
+  const townAged = summary.town.aged_65_rate, areaAged = summary.areas[area].aged_65_rate;
+  const rate1 = (v) => `${(v * 100).toFixed(1)}%`;
   const card = (key, title, figure, sub, values) => `
     <button type="button" class="insight" data-focus="${esc(key)}" aria-pressed="false">
       <span class="insight-go">地図で見る ›</span>
@@ -81,6 +86,13 @@ export function renderInsights(el, summary, mesh) {
       ${card("town", "町全体", pctFig(town[last], town[first]), `${span}　${nf.format(Math.round(town[first]))}人→${nf.format(Math.round(town[last]))}人`, town)}
       ${card(`area:${area}`, `${area}<span class="insight-note">（横瀬川の上流側）</span>`, pctFig(ap[last], ap[first]), `${span}　${nf.format(Math.round(ap[first]))}人→${nf.format(Math.round(ap[last]))}人`, ap)}
       ${card("cluster:isolated", "離れた居住地", pctFig(iso[last], iso[first]), `推計上0の${zero.length}メッシュのうち${zeroIso}`, iso)}
+      <button type="button" class="insight" data-scroll="agingSection">
+        <span class="insight-go">グラフで見る ›</span>
+        <span class="insight-title">高齢化率<span class="insight-note">（65歳以上の割合）</span></span>
+        <span class="insight-figure num">${withUnit((townAged[a1] * 100).toFixed(1), "%")}</span>
+        ${sparkline(ageYears, townAged, `${a0}〜${a1}年の高齢化率の推移`)}
+        <span class="insight-sub">町全体 ${a0}年 ${rate1(townAged[a0])}→${a1}年<br>${area} ${rate1(areaAged[a0])}→${rate1(areaAged[a1])}</span>
+      </button>
     </div>`;
 }
 
@@ -202,6 +214,34 @@ export function renderMesh(el, summary, props, year) {
       compact: true,
     })}
     <ol class="mesh-years">${summary.years.map((y) => `<li${y === year ? ' class="is-current"' : ""}><span>${y}</span>${formatPop(values[y])}</li>`).join("")}</ol>`;
+}
+
+// ------------------------------------------------------------ 高齢化率の推移
+/** 町全体と地区別の高齢化率（65歳以上の割合）の推移。年齢別のデータは2025年以降のみ */
+export function renderAging(el, summary, year) {
+  const years = summary.years.filter((y) => summary.town.aged_65_rate[String(y)] !== undefined);
+  const last = years.at(-1);
+  const pct = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v * 100]));
+  const colors = [cssVar("--series-a"), cssVar("--series-b")];
+  const rows = [
+    { label: "町全体", values: pct(summary.town.aged_65_rate), color: cssVar("--series-town"), dash: "4 3" },
+    ...summary.area_order.map((name, i) => ({ label: name, values: pct(summary.areas[name].aged_65_rate), color: colors[i], focus: `area:${name}` })),
+  ];
+  el.innerHTML = `
+    <h2 class="panel-h">高齢化率の推移</h2>
+    <p class="panel-note">65歳以上の割合（${years[0]}年〜。2020年は年齢別のデータなし）。点線は町全体</p>
+    ${lineChart({
+      years,
+      series: rows.map((r) => ({ label: r.label, values: r.values, color: r.color, dash: r.dash })),
+      endLabels: rows.map((r) => [r.label, `${last}年 ${r.values[last].toFixed(1)}%`]),
+      endLabelFocus: rows.map((r) => r.focus),
+      selectedYear: years.includes(year) ? year : undefined,
+      yMax: 100,
+      yTicks: [0, 50, 100],
+      yFormat: (v) => `${Math.round(v)}%`,
+      title: `町全体と地区別の高齢化率の推移（${years[0]}〜${last}年）`,
+    })}
+    <p class="panel-note">${year === 2020 ? "2020年は年齢別のデータがないため、線は2025年から。" : ""}地区別の値は、秘匿で近くのメッシュと合算された分の誤差を含みます（2035年以降、毎年1組が地区をまたぐ。「このマップについて」）</p>`;
 }
 
 // ------------------------------------------------------------ 推計 vs 速報
