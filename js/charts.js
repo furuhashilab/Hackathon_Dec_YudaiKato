@@ -49,8 +49,8 @@ export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat =
     }
   }
   if (endLabels) {
-    // 右端の値の高さに置き、近すぎるときは上下に離す（2行分＝27px）
-    const GAP = 27;
+    // 右端の値の高さに置き、近すぎるときは上下に離す（2行分＝30px）
+    const GAP = 30;
     const items = series
       .map((s, i) => ({ s, lines: endLabels[i], focus: endLabelFocus?.[i], y: y(s.values[years.at(-1)] ?? 0) }))
       .sort((a, b) => a.y - b.y);
@@ -62,7 +62,7 @@ export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat =
       // 押すと地図で強調（キーボードでは下の表の名前のボタンを使う）
       const focus = it.focus ? ` data-focus="${esc(it.focus)}"` : "";
       parts.push(`<text x="${lx}" y="${it.y - 1}" class="chart-end${it.focus ? " is-link" : ""}" fill="${it.s.color}"${focus}>` +
-        `<tspan x="${lx}">${esc(it.lines[0])}</tspan><tspan x="${lx}" dy="13" class="chart-end-sub">${esc(it.lines[1])}</tspan></text>`);
+        `<tspan x="${lx}">${esc(it.lines[0])}</tspan><tspan x="${lx}" dy="14" class="chart-end-sub">${esc(it.lines[1])}</tspan></text>`);
     }
   }
   return `<svg xmlns="${NS}" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(title)}">${parts.join("")}</svg>`;

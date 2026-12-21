@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=06163136";
+import { lineChart, toIndex } from "./charts.js?v=3beb67a7";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -33,31 +33,54 @@ export function formatRate(r) {
 const formatPct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
 
 // ------------------------------------------------------ この地図からわかること
+/** 数字＋小さな単位（HTML） */
+const withUnit = (num, unit) => `${num}<span class="unit">${unit}</span>`;
+/** 増減率（「−74.2」と「%」に分けて、単位を小さく） */
+const pctFig = (now, base) => withUnit(`${now >= base ? "+" : "−"}${Math.abs(((now - base) / base) * 100).toFixed(1)}`, "%");
+
+/** 2020〜2070年の推移の小さな線（スパークライン）。縦軸は0から各系列の最大値まで */
+function sparkline(years, values, label) {
+  const W = 96, H = 36, P = 3;
+  const max = Math.max(...years.map((y) => values[y])) || 1;
+  const x = (i) => P + (i / (years.length - 1)) * (W - 2 * P);
+  const y = (v) => H - P - (v / max) * (H - 2 * P);
+  const pts = years.map((yr, i) => [x(i), y(values[yr])]);
+  const d = pts.map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
+  const area = `${d} L${pts.at(-1)[0].toFixed(1)} ${H - P} L${pts[0][0].toFixed(1)} ${H - P} Z`;
+  const [sx, sy] = pts[0], [ex, ey] = pts.at(-1);
+  return `<svg class="insight-spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">` +
+    `<path class="spark-area" d="${area}"/><path class="spark-line" d="${d}"/>` +
+    `<circle class="spark-start" cx="${sx}" cy="${sy}" r="2.2"/><circle class="spark-end" cx="${ex}" cy="${ey}" r="3"/></svg>`;
+}
+
 /**
- * 3枚のカード。押すと該当するメッシュを強調して地図を移動する（main.js が data-focus を見て処理）。
- * 数値はすべて summary.json とメッシュのデータから計算する
+ * 3枚の指標タイル（大きな数字＋2020〜2070年のスパークライン）。押すと該当するメッシュを強調して地図を移動する
+ * （main.js が data-focus を見て処理）。数値はすべて summary.json とメッシュのデータから計算する
  */
 export function renderInsights(el, summary, mesh) {
-  const pct = (now, base) => `${now >= base ? "+" : "−"}${Math.abs(((now - base) / base) * 100).toFixed(1)}%`;
+  const years = summary.years;
+  const first = years[0], last = years.at(-1);
   const town = summary.town.population;
   const area = "芦ヶ久保地区";
   const ap = summary.areas[area].population;
   const iso = summary.clusters.isolated.population;
   const zero = mesh.features.filter((f) => f.properties.class === "zero");
   const zeroIso = zero.filter((f) => f.properties.isolated).length;
-  const card = (key, title, figure, sub) => `
+  const span = `${first}→${last}年`;
+  const card = (key, title, figure, sub, values) => `
     <button type="button" class="insight" data-focus="${esc(key)}" aria-pressed="false">
       <span class="insight-go">地図で見る ›</span>
       <span class="insight-title">${title}</span>
-      <span class="insight-figure">${figure}</span>
+      <span class="insight-figure num">${figure}</span>
+      ${sparkline(years, values, `${first}〜${last}年の推移`)}
       <span class="insight-sub">${sub}</span>
     </button>`;
   el.innerHTML = `
     <h2 class="panel-h" id="insightTitle">この地図からわかること</h2>
     <div class="insights">
-      ${card("town", "町全体", `${nf.format(Math.round(town["2020"]))}人→${nf.format(Math.round(town["2070"]))}人`, `2020→2070年 ${pct(town["2070"], town["2020"])}`)}
-      ${card(`area:${area}`, `${area}<span class="insight-note">（横瀬川の上流側）</span>`, pct(ap["2070"], ap["2020"]), "2020→2070年")}
-      ${card("cluster:isolated", "離れた居住地", pct(iso["2070"], iso["2020"]), `推計上0の${zero.length}メッシュのうち${zeroIso}`)}
+      ${card("town", "町全体", pctFig(town[last], town[first]), `${span}　${nf.format(Math.round(town[first]))}人→${nf.format(Math.round(town[last]))}人`, town)}
+      ${card(`area:${area}`, `${area}<span class="insight-note">（横瀬川の上流側）</span>`, pctFig(ap[last], ap[first]), `${span}　${nf.format(Math.round(ap[first]))}人→${nf.format(Math.round(ap[last]))}人`, ap)}
+      ${card("cluster:isolated", "離れた居住地", pctFig(iso[last], iso[first]), `推計上0の${zero.length}メッシュのうち${zeroIso}`, iso)}
     </div>`;
 }
 
@@ -190,8 +213,8 @@ export function renderCensusCard(el, summary) {
   el.innerHTML = `
     <h2 class="panel-h">2025年：推計と速報</h2>
     <div class="census-grid">
-      <div><p class="census-label">推計（R6国政局推計）</p><p class="census-value">${nf.format(Math.round(est))}人</p><p class="panel-note">160メッシュの合計</p></div>
-      <div><p class="census-label">国勢調査</p><p class="census-value">${nf.format(c.value)}人</p><p class="panel-note">速報値、${esc(c.publisher)} ${yy}年${mm}月${dd}日発表</p></div>
+      <div><p class="census-label">推計（R6国政局推計）</p><p class="census-value">${withUnit(nf.format(Math.round(est)), "人")}</p><p class="panel-note">160メッシュの合計</p></div>
+      <div><p class="census-label">国勢調査</p><p class="census-value">${withUnit(nf.format(c.value), "人")}</p><p class="panel-note">速報値、${esc(c.publisher)} ${yy}年${mm}月${dd}日発表</p></div>
     </div>
     <p class="panel-sub">速報は推計より ${nf.format(Math.abs(Math.round(diff)))}人${diff < 0 ? "少ない" : "多い"}（${((diff / est) * 100).toFixed(1).replace("-", "−")}%）。
       出典：<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.publisher)}「${esc(c.title)}」</a></p>`;

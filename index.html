@@ -6,8 +6,11 @@
 <title>YOKOZE 2070</title>
 <link rel="icon" href="data:,">
 <meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&amp;display=swap">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=06163136">
+<link rel="stylesheet" href="./css/style.css?v=3beb67a7">
 </head>
 <body>
 <header class="site-header">
@@ -21,8 +24,11 @@
 </header>
 
 <div class="summary-bar" id="summaryBar">
-  <h2 class="summary-head" id="summaryHead">横瀬町の人口</h2>
-  <p class="summary-sub"><span id="summarySub"></span><span class="summary-sep" aria-hidden="true">｜</span><span class="summary-source nowrap">国土数値情報 将来推計人口（令和6年推計）</span></p>
+  <div class="summary-text">
+    <h2 class="summary-head" id="summaryHead">横瀬町の人口</h2>
+    <p class="summary-sub" id="summarySub"></p>
+  </div>
+  <p class="summary-figure"><span class="summary-big" id="summaryBig"></span><span class="summary-span" id="summarySpan"></span></p>
 </div>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
@@ -73,9 +79,9 @@
 
 <section class="controls" aria-label="年の選択">
   <div class="stat">
-    <span class="stat-year" id="statYear">2020年</span>
-    <span class="stat-pop" id="statPop">–</span>
-    <span class="stat-diff" id="statDiff"></span>
+    <span class="stat-year num" id="statYear">2020年</span>
+    <span class="stat-pop num" id="statPop">–</span>
+    <span class="stat-diff num" id="statDiff"></span>
   </div>
   <div class="slider-row">
     <button type="button" class="play-button is-pulsing" id="playButton" aria-pressed="false" aria-label="2020年から2070年まで再生" aria-describedby="playHint">▶</button>
@@ -130,6 +136,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=06163136"></script>
+<script type="module" src="./js/main.js?v=3beb67a7"></script>
 </body>
 </html>

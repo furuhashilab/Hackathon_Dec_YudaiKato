@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=06163136";
-import { initYearSlider } from "./controls.js?v=06163136";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=06163136";
-import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=06163136";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=3beb67a7";
+import { initYearSlider } from "./controls.js?v=3beb67a7";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=3beb67a7";
+import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=3beb67a7";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -41,12 +41,39 @@ const state = { focus: null, viewTop: false, colorMode: "rate", year: 2020, mesh
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
 
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** 数字＋小さな単位（HTML） */
+const withUnit = (num, unit) => `${num}<span class="unit">${unit}</span>`;
+
+// 下部パネルの人口：年を変えたら 0.3 秒でカウントアップ（動きを減らす設定ではすぐ切り替え）
+const COUNT_MS = 300;
+let statShown = null, statAnim = null;
+function setStatPop(target) {
+  const el = $("statPop");
+  const draw = (v) => { el.innerHTML = withUnit(nf.format(Math.round(v)), "人"); };
+  if (statAnim !== null) cancelAnimationFrame(statAnim);
+  statAnim = null;
+  if (statShown === null || reducedMotion()) {
+    statShown = target;
+    draw(target);
+    return;
+  }
+  const from = statShown, t0 = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - t0) / COUNT_MS);
+    statShown = from + (target - from) * (1 - (1 - t) ** 3);
+    draw(statShown);
+    statAnim = t < 1 ? requestAnimationFrame(step) : null;
+  };
+  statAnim = requestAnimationFrame(step);
+}
+
 function renderStat() {
   const pop = state.summary.town.population;
   const now = pop[String(state.year)];
   const base = pop["2020"];
   $("statYear").textContent = `${state.year}年`;
-  $("statPop").textContent = `${nf.format(Math.round(now))}人`;
+  setStatPop(now);
   const pct = ((now - base) / base) * 100;
   $("statDiff").textContent = state.year === 2020 ? "" : `2020年比 ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(1)}%`;
 }
@@ -147,10 +174,40 @@ function applyTilt(map, top) {
   }
 }
 
-/** 色の意味（rate＝維持率／pop＝人口）：地図の色・影の色・凡例・切り替えボタンをそろえる */
-function applyColorMode(map, mode) {
+/**
+ * 地図の見た目を変える処理 apply を、直前の地図の画像を重ねて 0.3 秒で消しながら行う（色のクロスフェード）。
+ * 描画直後（render イベントの中）に WebGL の画像を 2D のキャンバスへ写す。動きを減らす設定・地図の移動中はそのまま切り替える
+ */
+function fadeMap(map, apply) {
+  if (reducedMotion() || map.isMoving() || !map.isStyleLoaded()) {
+    apply();
+    return;
+  }
+  const src = map.getCanvas();
+  map.once("render", () => {
+    const snap = document.createElement("canvas");
+    snap.width = src.width;
+    snap.height = src.height;
+    snap.className = "map-fade";
+    snap.style.width = src.style.width;
+    snap.style.height = src.style.height;
+    snap.getContext("2d").drawImage(src, 0, 0);
+    src.after(snap); // 地区・駅のラベル（HTML マーカー）より下
+    apply();
+    requestAnimationFrame(() => requestAnimationFrame(() => { snap.style.opacity = "0"; }));
+    const remove = () => snap.remove();
+    snap.addEventListener("transitionend", remove, { once: true });
+    setTimeout(remove, 600);
+  });
+  map.triggerRepaint();
+}
+
+/** 色の意味（rate＝維持率／pop＝人口）：地図の色・影の色・凡例・切り替えボタンをそろえる。fade：地図の色をフェードで切り替える */
+function applyColorMode(map, mode, { fade = false } = {}) {
+  const changed = mode !== state.colorMode;
   state.colorMode = mode;
-  setColorMode(map, mode);
+  if (fade && changed) fadeMap(map, () => setColorMode(map, mode));
+  else setColorMode(map, mode);
   document.querySelector(".legend").classList.toggle("is-pop", mode === "pop");
   for (const b of document.querySelectorAll("[data-color-mode]")) {
     b.setAttribute("aria-pressed", String(b.dataset.colorMode === mode));
@@ -160,7 +217,7 @@ function applyColorMode(map, mode) {
 function initColorSwitch(map) {
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-color-mode]");
-    if (b && b.dataset.colorMode !== state.colorMode) applyColorMode(map, b.dataset.colorMode);
+    if (b && b.dataset.colorMode !== state.colorMode) applyColorMode(map, b.dataset.colorMode, { fade: true });
   });
   applyColorMode(map, state.colorMode);
 }
@@ -173,17 +230,22 @@ const pctText = (to, from) => {
 /** 減少率（0〜1）を「n割以上」に。切り捨てなので「以上」が必ず正しい（例：0.632 → 6割以上） */
 const declineWari = (to, from) => `${Math.floor(((from - to) / from) * 10)}割以上`;
 
-// 見出し：数値と「n割以上」の表現は summary.json から計算する
+// 見出しの帯：数値と「n割以上」の表現は summary.json から計算する
 function renderSummaryBar() {
-  const { town, clusters } = state.summary;
-  const p20 = town.population["2020"], p70 = town.population["2070"];
+  const { town, clusters, years } = state.summary;
+  const first = years[0], last = years.at(-1);
+  const p0 = town.population[String(first)], p1 = town.population[String(last)];
   const iso = clusters.isolated.population;
-  const span = Number(state.summary.years.at(-1)) - Number(state.summary.years[0]);
-  const verb = p70 < p20 ? `${declineWari(p70, p20)}減る` : `${pctText(p70, p20)}`;
-  $("summaryHead").textContent = `横瀬町の人口は、${span}年で${verb}`;
-  // 区切りごとに折り返す（途中で切れないように）
+  $("summaryHead").textContent = `横瀬町の人口は、${last - first}年で${declineWari(p1, p0)}減る`;
+  // 補足は1行に短く（区切りごとに折り返す）
+  const sep = '<span class="summary-sep" aria-hidden="true">｜</span>';
   $("summarySub").innerHTML =
-    `<span class="nowrap">${nf.format(Math.round(p20))}人（2020年）→ ${nf.format(Math.round(p70))}人（2070年推計）</span>｜<span class="nowrap">離れた居住地は${declineWari(iso["2070"], iso["2020"])}減</span>`;
+    `<span class="nowrap">${nf.format(Math.round(p0))}人 → ${nf.format(Math.round(p1))}人</span>${sep}` +
+    `<span class="nowrap">離れた居住地は${declineWari(iso[String(last)], iso[String(first)])}減</span>${sep.replace("summary-sep", "summary-sep sep-src")}` +
+    `<span class="nowrap summary-src">出典：国土数値情報 将来推計人口（令和6年推計）</span>`;
+  const pct = pctText(p1, p0);
+  $("summaryBig").innerHTML = withUnit(pct.slice(0, -1), "%");
+  $("summarySpan").textContent = `${first}→${last}年`;
   // バーの高さ（折り返しで変わる）を CSS 変数に入れ、地図・パネル・凡例の上端をそろえる
   const bar = $("summaryBar");
   const setH = () => document.documentElement.style.setProperty("--bar-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
@@ -222,64 +284,11 @@ class ResetViewControl {
 }
 
 /**
- * 真上から見るときの視点。メインの塊に合わせて寄せ（色の付いた部分を大きく）、
- * そのうえで全メッシュが凡例・下部パネル・右上のボタンに重ならず地図内に収まるまでズームを下げる。
- * 真上（pitch 0）なので、画面上の位置は Web メルカトルの計算だけで求める（地図を仮に動かさない）。
+ * 真上から見るときの視点。斜めの初期視点と同じ fitCamera で、凡例・下部パネル・右上のボタンを避けて全メッシュが入るようにする
+ * （PC は右上の「斜めから見る」「色」のボタンの列も避ける）
  */
 function topCamera(map, mesh) {
-  const box = map.getContainer().getBoundingClientRect();
-  const a = freeArea(map, 16);
-  const ringsOf = (fs) => fs.map((f) => f.geometry.coordinates[0]);
-  const bboxOf = (rings) => {
-    const xs = rings.flat().map((c) => c[0]), ys = rings.flat().map((c) => c[1]);
-    return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
-  };
-  const main = mesh.features.filter((f) => !f.properties.isolated);
-  const cam = map.cameraForBounds(bboxOf(ringsOf(main)), {
-    padding: { left: a.left, right: box.width - a.right, top: a.top, bottom: box.height - a.bottom },
-    bearing: 0,
-  });
-  if (!cam) return null;
-  const rel = (el) => {
-    const r = el?.getBoundingClientRect();
-    return r && r.width > 0 ? { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top } : null;
-  };
-  const blocks = [rel(document.querySelector(".legend")), rel(document.querySelector(".controls")), rel(map.getContainer().querySelector(".maplibregl-ctrl-top-right"))].filter(Boolean);
-  // 帰属表示（PC では地図の下端に2行）は色の付くメッシュだけが避ける。「2070年までに推計上0」の灰色は下に入ってよい
-  const attrib = rel(map.getContainer().querySelector(".maplibregl-ctrl-bottom-right"));
-  const center = maplibregl.MercatorCoordinate.fromLngLat(cam.center);
-  const corners = mesh.features.flatMap((f) => {
-    const [[w, s], [e, n]] = bboxOf([f.geometry.coordinates[0]]);
-    const grey = f.properties.class === "zero";
-    return [[w, s], [e, s], [e, n], [w, n]].map((c) => ({ m: maplibregl.MercatorCoordinate.fromLngLat(c), grey }));
-  });
-  const M = 2; // 余白（px）
-  // ズーム z で中心を画面上 (dx, dy) ずらしたとき、全メッシュが地図内に収まり、凡例などに重ならないか
-  const fits = (z, dx, dy) => {
-    const scale = 512 * 2 ** z;
-    const inside = (r, x, y) => x > r.l - M && x < r.r + M && y > r.t - M && y < r.b + M;
-    return corners.every(({ m, grey }) => {
-      const x = (m.x - center.x) * scale + box.width / 2 - dx;
-      const y = (m.y - center.y) * scale + box.height / 2 - dy;
-      if (x < M || y < M || x > box.width - M || y > box.height - M) return false;
-      if (!grey && attrib && inside(attrib, x, y)) return false;
-      return !blocks.some((r) => inside(r, x, y));
-    });
-  };
-  // 大きいズームから順に、中心のずらし方（メインの塊の中心に近い順）を試し、最初に収まったものを使う
-  const STEP = 16, RANGE = 240;
-  const offsets = [];
-  for (let dx = -RANGE; dx <= RANGE; dx += STEP) for (let dy = -RANGE; dy <= RANGE; dy += STEP) offsets.push([dx, dy]);
-  offsets.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
-  for (let z = cam.zoom; z > cam.zoom - 2; z -= 0.05) {
-    const hit = offsets.find(([dx, dy]) => fits(z, dx, dy));
-    if (hit) {
-      const scale = 512 * 2 ** z;
-      const c = new maplibregl.MercatorCoordinate(center.x + hit[0] / scale, center.y + hit[1] / scale).toLngLat();
-      return { center: c, zoom: z, pitch: 0, bearing: 0 };
-    }
-  }
-  return { center: cam.center, zoom: cam.zoom - 2, pitch: 0, bearing: 0 };
+  return cameraFor(map, mesh.features, { pitch: 0, avoidTopRight: !MOBILE.matches });
 }
 
 // 色の意味（PC：地図右上の「真上から見る」の下。スマホは下部パネルの同じ形のボタン）
@@ -408,14 +417,16 @@ function initPresentMode(map) {
 }
 
 /** 地図の中で、凡例・下部パネル・右上のボタンを除いた「町を置ける領域」（地図コンテナ内の座標） */
-function freeArea(map, topExtra) {
+function freeArea(map, topExtra, { avoidTopRight = false } = {}) {
   const box = map.getContainer().getBoundingClientRect();
+  const topRight = map.getContainer().querySelector(".maplibregl-ctrl-top-right")?.getBoundingClientRect();
+  const right = avoidTopRight && topRight?.width ? topRight.left - box.left - 12 : box.width - 48;
   const controls = document.querySelector(".controls").getBoundingClientRect();
   const legend = document.querySelector(".legend").getBoundingClientRect();
   return MOBILE.matches
     // スマホはデータを下に寄せる（fitCamera）ので、右上のズームボタンとは重ならない。左右は端まで使う
     ? { left: 10, right: box.width - 10, top: legend.bottom - box.top + topExtra, bottom: controls.top - box.top - 10 }
-    : { left: legend.right - box.left + 16, right: box.width - 48, top: topExtra, bottom: controls.top - box.top - 16 };
+    : { left: legend.right - box.left + 16, right, top: topExtra, bottom: controls.top - box.top - 16 };
 }
 
 /**
@@ -424,8 +435,8 @@ function freeArea(map, topExtra) {
  * （柱の頭を入れるのは、背の高い柱が地図の上端＝結論バーの下で切れないようにするため）。
  * スマホは縦に余りが出やすいので、データを領域の下側に寄せる（下の空いた部分を使う）
  */
-function fitCamera(map, features, { pitch = INITIAL_PITCH, maxZoom = 15 } = {}) {
-  const target = freeArea(map, 14);
+function fitCamera(map, features, { pitch = INITIAL_PITCH, maxZoom = 15, avoidTopRight = false } = {}) {
+  const target = freeArea(map, 14, { avoidTopRight });
   const [[w, s], [e, n]] = meshBounds({ features });
   const ground = [[w, s], [e, s], [e, n], [w, n]].map((c) => ({ m: maplibregl.MercatorCoordinate.fromLngLat(c), h: 0 }));
   const tops = pitch < TOP_PITCH ? [] : features.map((f) => {
@@ -556,16 +567,21 @@ async function main() {
   map.once("load", hideLoading);
   map.setMaxBounds(panBounds(bounds));
   // 初期視点。帰属表示の行数（出典が届くと増える／スマホで畳むと減る）で下部パネルの位置が変わるので、
-  // 利用者がまだ地図を動かしていない間は、そのたびに合わせ直す（refitInitial）
-  let autoFit = true, fitting = false;
+  // 利用者がまだ操作していない間は、そのたびに合わせ直す（refitInitial）
+  let autoFit = true;
   const refitInitial = () => {
-    if (!autoFit) return;
-    fitting = true;
-    fitCamera(map, mesh.features);
-    fitting = false;
+    if (autoFit) fitCamera(map, mesh.features);
   };
   refitInitial();
-  map.on("movestart", () => { if (!fitting) autoFit = false; });
+  // 利用者が何か操作したら（地図のドラッグ・ホイール・ボタン・キー）合わせ直しをやめる。
+  // movestart では判定しない（地図の大きさが変わったときの resize() も movestart を出すため）
+  const stopAutoFit = () => { autoFit = false; };
+  for (const type of ["pointerdown", "wheel", "keydown", "touchstart"]) document.addEventListener(type, stopAutoFit, { capture: true, once: true });
+  // 文字（Web フォント）の読み込みで見出しの帯・下部パネル・凡例の高さが変わったときも合わせ直す
+  map.on("resize", refitInitial);
+  const ro = new ResizeObserver(refitInitial);
+  for (const el of [document.querySelector(".controls"), document.querySelector(".legend")]) ro.observe(el);
+  document.fonts?.ready.then(refitInitial);
   // スマホでは帰属表示を最初から畳む（ⓘで開閉）。MapLibre は compact でも、出典が届いた時点で開いた状態にするため、
   // 利用者がⓘを押すまでは、出典が更新されるたびに畳む
   if (MOBILE.matches) {
