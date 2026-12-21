@@ -14,6 +14,8 @@ export const CLASSES = ["ge75", "50to75", "25to50", "lt25", "zero"];
 let colorMode = "rate";
 // 2020年の影と枠を出すか（斜めのとき出す。真上＝傾き5°未満では出さない）
 let shadowVisible = true;
+// 上位18ブロックの強調中か（強調中は上位18の柱を2020年の高さで描く）
+let top18On = false;
 
 // 人口の区切り（全年共通の固定）。0 は「推計上0」として維持率と同じ灰色
 export const POP_BREAKS = [5, 20, 50, 100];
@@ -56,6 +58,9 @@ function popColorExpr(value = POP) {
   return ["case", ["<=", value, 0], cssVar("--class-zero"), step];
 }
 const colorExpr = () => (colorMode === "pop" ? popColorExpr() : classColorExpr());
+// 上位18の柱（強調中）は2020年の高さなので、人口モードの色も2020年の人口で
+const top18ColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : classColorExpr());
+const columnColorExpr = () => (top18On ? top18ColorExpr() : colorExpr());
 // 2020年の影の色：維持率モードは維持率の色、人口モードは「その柱の2020年の人口の区分の色」（年を動かしても変わらない）
 const shadowColorExpr = () => (colorMode === "pop" ? popColorExpr(["get", "PTN_2020"]) : classColorExpr());
 // 5人未満の輪郭は「真上 × 人口」のときだけ
@@ -65,6 +70,8 @@ function heightExpr() {
 }
 
 const HEIGHT_2020 = ["*", ["get", "PTN_2020"], HEIGHT_PER_PERSON];
+const IS_TOP18 = ["==", ["get", "top18"], true];
+const NOT_TOP18 = ["!=", ["get", "top18"], true];
 
 // 2020年の影は「選択年の柱の上から2020年の高さまで」＝失われた分だけを描く。柱と重ならないので柱の色が薄まらない。
 // 2020年より増えたメッシュでは影の厚みは0（底面を高さで頭打ちにする）
@@ -115,6 +122,7 @@ function zeroFilter(year) {
 
 export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, selectedId = null, top18 = false }) {
   meshFeatures = mesh.features;
+  top18On = top18;
   if (!currentYears) {
     currentYears = years;
     currentPos = years.indexOf(year);
@@ -122,15 +130,16 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   // 側面の陰影を弱め、柱の色（特に淡い 25〜50%）がくすまないようにする
   map.setLight({ anchor: "viewport", color: "#ffffff", intensity: 0.25, position: [1.15, 210, 30] });
 
-  if (!map.getSource("areas")) map.addSource("areas", { type: "geojson", data: areas });
-  if (!map.getSource("rivers")) map.addSource("rivers", { type: "geojson", data: rivers, attribution: RIVER_ATTRIBUTION });
+  // 地区境界・河川は読み込めなかったとき（null）は描かない（地図と柱は出す）
+  if (areas && !map.getSource("areas")) map.addSource("areas", { type: "geojson", data: areas });
+  if (rivers && !map.getSource("rivers")) map.addSource("rivers", { type: "geojson", data: rivers, attribution: RIVER_ATTRIBUTION });
   // promoteId：MESH_ID を feature-state の id にする
   if (!map.getSource("mesh")) map.addSource("mesh", { type: "geojson", data: mesh, attribution: DATA_ATTRIBUTION, promoteId: "MESH_ID" });
   if (!map.getSource("mesh-frame")) map.addSource("mesh-frame", { type: "geojson", data: frames, promoteId: "MESH_ID" });
 
   // 下から：大字の境界 → 河川 → 選択年の柱 → 2020年の影（維持率の色の半透明）→ 2020年の線 → 推計上0の点線
   // 影は柱の上に積む（shadowBaseExpr）。柱を囲む形で先に描くと、半透明の面が奥行きの判定で中の柱を隠すため
-  if (!map.getLayer("area-lines")) {
+  if (areas && !map.getLayer("area-lines")) {
     map.addLayer({
       id: "area-lines",
       type: "line",
@@ -138,7 +147,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       paint: { "line-color": cssVar("--area-line"), "line-width": 1.2, "line-dasharray": [4, 2] },
     });
   }
-  if (!map.getLayer("rivers")) {
+  if (rivers && !map.getLayer("rivers")) {
     map.addLayer({
       id: "rivers",
       type: "line",
@@ -158,8 +167,8 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       id: "mesh-columns-dim",
       type: "fill-extrusion",
       source: "mesh",
-      filter: ["!=", ["get", "top18"], true],
-      layout: { visibility: "none" },
+      filter: NOT_TOP18,
+      layout: { visibility: top18 ? "visible" : "none" },
       paint: {
         "fill-extrusion-color": colorExpr(),
         "fill-extrusion-height": heightExpr(),
@@ -173,9 +182,10 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       id: "mesh-columns",
       type: "fill-extrusion",
       source: "mesh",
+      ...(top18 ? { filter: IS_TOP18 } : {}),
       paint: {
-        "fill-extrusion-color": colorExpr(),
-        "fill-extrusion-height": heightExpr(),
+        "fill-extrusion-color": columnColorExpr(),
+        "fill-extrusion-height": top18 ? HEIGHT_2020 : heightExpr(),
         "fill-extrusion-base": 0,
         "fill-extrusion-opacity": 0.92,
         "fill-extrusion-vertical-gradient": false,
@@ -188,6 +198,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       id: "mesh-shadow",
       type: "fill-extrusion",
       source: "mesh",
+      ...(top18 ? { filter: NOT_TOP18 } : {}),
       layout: { visibility: shadowVisibility },
       paint: {
         "fill-extrusion-color": shadowColorExpr(), // 維持率の色、または2020年の人口の色を半透明に
@@ -203,6 +214,7 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
       id: "mesh-shadow-cap",
       type: "fill-extrusion",
       source: "mesh-frame",
+      ...(top18 ? { filter: NOT_TOP18 } : {}),
       layout: { visibility: shadowVisibility },
       paint: {
         "fill-extrusion-color": cssVar("--shadow-cap"),
@@ -241,12 +253,29 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   if (!map.getLayer("mesh-hit")) {
     map.addLayer({ id: "mesh-hit", type: "fill", source: "mesh", paint: { "fill-color": "#000", "fill-opacity": 0 } });
   }
+  // 上位18の柱の頭（2020年の高さ）に付ける黄色の枠。地面の黄色い線は柱に隠れるため
+  if (!map.getLayer("mesh-top18-cap")) {
+    map.addLayer({
+      id: "mesh-top18-cap",
+      type: "fill-extrusion",
+      source: "mesh-frame",
+      filter: IS_TOP18,
+      layout: { visibility: top18 ? "visible" : "none" },
+      paint: {
+        "fill-extrusion-color": cssVar("--top18"),
+        "fill-extrusion-height": ["+", HEIGHT_2020, 2],
+        "fill-extrusion-base": ["max", 0, ["-", HEIGHT_2020, CAP_M * 2]],
+        "fill-extrusion-opacity": 1,
+        "fill-extrusion-vertical-gradient": false,
+      },
+    });
+  }
   if (!map.getLayer("mesh-top18")) {
     map.addLayer({
       id: "mesh-top18",
       type: "line",
       source: "mesh",
-      filter: ["==", ["get", "top18"], true],
+      filter: IS_TOP18,
       layout: { visibility: top18 ? "visible" : "none", "line-join": "round" },
       paint: { "line-color": cssVar("--top18"), "line-width": 3.5 },
     });
@@ -264,11 +293,25 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   applyPosition(map);
 }
 
+/**
+ * 上位18ブロックの強調。上位18の柱は選択した年に関係なく2020年の高さで描き、頭に黄色の枠を付ける。
+ * それ以外の柱は平らにせず、選択した年の高さのまま元の色で薄くする（推計上0の灰色と区別するため、灰色にはしない）
+ */
 export function setTop18(map, on) {
-  if (map.getLayer("mesh-top18")) map.setLayoutProperty("mesh-top18", "visibility", on ? "visible" : "none");
-  // 強調中は、上位18以外の柱を元の色のまま薄くする（推計上0の灰色と区別するため、灰色にはしない）
-  if (map.getLayer("mesh-columns")) map.setFilter("mesh-columns", on ? ["==", ["get", "top18"], true] : null);
+  top18On = on;
+  for (const id of ["mesh-top18", "mesh-top18-cap"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  }
+  if (map.getLayer("mesh-columns")) {
+    map.setFilter("mesh-columns", on ? IS_TOP18 : null);
+    map.setPaintProperty("mesh-columns", "fill-extrusion-height", on ? HEIGHT_2020 : heightExpr());
+    map.setPaintProperty("mesh-columns", "fill-extrusion-color", columnColorExpr());
+  }
   if (map.getLayer("mesh-columns-dim")) map.setLayoutProperty("mesh-columns-dim", "visibility", on ? "visible" : "none");
+  // 2020年の影と枠は、上位18（すでに2020年の高さ）には描かない
+  for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
+    if (map.getLayer(id)) map.setFilter(id, on ? NOT_TOP18 : null);
+  }
 }
 
 export function setSelected(map, meshId) {
@@ -312,9 +355,8 @@ export function setPosition(map, years, pos) {
 export function setColorMode(map, mode) {
   if (mode === colorMode) return;
   colorMode = mode;
-  for (const id of ["mesh-columns", "mesh-columns-dim"]) {
-    if (map.getLayer(id)) map.setPaintProperty(id, "fill-extrusion-color", colorExpr());
-  }
+  if (map.getLayer("mesh-columns")) map.setPaintProperty("mesh-columns", "fill-extrusion-color", columnColorExpr());
+  if (map.getLayer("mesh-columns-dim")) map.setPaintProperty("mesh-columns-dim", "fill-extrusion-color", colorExpr());
   if (map.getLayer("mesh-shadow")) map.setPaintProperty("mesh-shadow", "fill-extrusion-color", shadowColorExpr());
   if (map.getLayer("mesh-pop-outline")) map.setLayoutProperty("mesh-pop-outline", "visibility", outlineVisibility());
 }
@@ -335,6 +377,7 @@ export function setZeroYear(map, year) {
 
 // 駅のラベル（HTML マーカー。地区のラベルと同じ理由）
 export function addStationLabels(map, stations) {
+  if (!stations) return [];
   return stations.features.map((f) => {
     const el = document.createElement("div");
     el.className = "station-label";
@@ -347,6 +390,7 @@ export function addStationLabels(map, stations) {
 
 // 地区（大字）のラベル。背景地図にグリフ（フォント）がないため、地図の文字ではなく HTML のマーカーで出す
 export function addAreaLabels(map, areas) {
+  if (!areas) return [];
   return areas.features.map((f) => {
     const el = document.createElement("div");
     el.className = "area-label";

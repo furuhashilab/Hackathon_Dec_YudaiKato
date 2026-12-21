@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=aff71f57";
+import { lineChart, toIndex } from "./charts.js?v=20e6f097";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -21,20 +21,33 @@ function formatChange(now, base, year) {
   return `${sign(diff)}${nf.format(Math.abs(Math.round(diff)))}人（${sign(pct)}${Math.abs(pct).toFixed(1)}%）`;
 }
 
+/**
+ * 維持率（2070年÷2020年）の表示。区分（下限を含む）と食い違わないよう、四捨五入ではなく切り捨てで整数％にする
+ * （例：0.498 は「50%」ではなく「49%」＝25〜50%の区分）。0より大きく1%未満は「1%未満」
+ */
+export function formatRate(r) {
+  const p = Math.floor(r * 100);
+  return r > 0 && p < 1 ? "1%未満" : `${p}%`;
+}
+
 const formatPct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
 
 // ---------------------------------------------------------------- 町全体
 export function renderTown(el, summary, year) {
   const pop = summary.town.population;
   const aged = summary.town.aged_65_rate[String(year)];
+  // 縦軸は切りのいい目盛り（2,000人ごと）。人数そのものは下部パネルの大きな数字に出ているので、ここには出さない
+  const STEP = 2000;
+  const yMax = Math.ceil(Math.max(...summary.years.map((y) => pop[y])) / STEP) * STEP;
+  const yTicks = Array.from({ length: yMax / STEP + 1 }, (_, i) => i * STEP);
   el.innerHTML = `
     <h2 class="panel-h">町全体の推移</h2>
-    <p class="panel-figure"><span class="panel-year">${year}年</span> ${formatPop(pop[year])}
-      <span class="panel-sub">${year === 2020 ? "" : "2020年比 "}${formatChange(pop[year], pop["2020"], year)}</span></p>
     ${lineChart({
       years: summary.years,
       series: [{ label: "町全体", values: pop, color: cssVar("--series-town") }],
       selectedYear: year,
+      yMax,
+      yTicks,
       yFormat: (v) => nf.format(Math.round(v)),
       title: `町全体の人口の推移。${year}年は${formatPop(pop[year])}`,
     })}
@@ -53,12 +66,18 @@ function groupTable(rows, year, { aged = false } = {}) {
     </tr>`).join("")}</tbody></table>`;
 }
 
+const pctChange = (now, base) => `${now >= base ? "+" : "−"}${Math.abs(((now - base) / base) * 100).toFixed(1)}%`;
+
 function indexChart(summary, rows, year, title) {
+  const last = summary.years.at(-1);
   return lineChart({
     years: summary.years,
     series: rows.map((r) => ({ label: r.label, values: toIndex(r.values), color: r.color, dash: r.dash })),
+    // 線の右端に名前と、最後の年（2070年）の2020年比
+    endLabels: rows.map((r) => [r.label, `${last}年 ${pctChange(r.values[last], r.values["2020"])}`]),
     selectedYear: year,
     yMax: 100,
+    yTicks: [0, 50, 100],
     yFormat: (v) => `${Math.round(v)}`,
     title,
   });
@@ -98,20 +117,25 @@ export function renderClusters(el, summary, year) {
 // ---------------------------------------------------------------- メッシュ詳細
 export function renderMesh(el, summary, props, year) {
   if (!props) {
-    el.innerHTML = `<h2 class="panel-h">メッシュの詳細</h2><p class="panel-note">地図の柱（約250m四方）をクリックすると、ここに詳細が出ます。</p>`;
+    el.classList.add("is-hint");
+    el.innerHTML = `<p class="mesh-hint">地図の柱をクリックすると、メッシュの詳細が出ます</p>`;
     return;
   }
+  el.classList.remove("is-hint");
   const values = Object.fromEntries(summary.years.map((y) => [y, props[`PTN_${y}`]]));
   const now = values[year];
   const zeroFrom = props.zero_from;
   el.innerHTML = `
-    <h2 class="panel-h">メッシュの詳細 <span class="panel-id">${esc(props.MESH_ID)}</span></h2>
+    <div class="mesh-head">
+      <h2 class="panel-h">メッシュの詳細 <span class="panel-id">${esc(props.MESH_ID)}</span></h2>
+      <button type="button" class="mesh-close" data-mesh-close aria-label="メッシュの詳細を閉じる">×</button>
+    </div>
     <p class="panel-figure"><span class="panel-year">${year}年</span> ${formatPop(now)}
       <span class="panel-sub">${year === 2020 ? "" : "2020年比 "}${formatChange(now, values[2020], year)}</span></p>
     <dl class="panel-dl">
       <dt>地区</dt><dd>${esc(props.area)}（${esc(props.area_src)}）</dd>
       <dt>つながり</dt><dd>${props.isolated ? `離れた集落（${esc(props.cluster)}）` : "メインの塊"}</dd>
-      <dt>2070年までの維持率</dt><dd>${esc(summary.class_labels[props.class])}</dd>
+      <dt>2070年までの維持率</dt><dd>${props.class === "zero" ? esc(summary.class_labels.zero) : `${formatRate(props.ratio_2070)}（${esc(summary.class_labels[props.class])}）`}</dd>
       ${zeroFrom ? `<dt>推計上0</dt><dd>${zeroFrom}年から</dd>` : ""}
     </dl>
     ${lineChart({

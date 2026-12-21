@@ -7,9 +7,11 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * 折れ線グラフの SVG 文字列。
  * series: [{ label, values: {年: 値}, color, dash?, outline? }]（値が null の年は線を切る。outline は淡い色の線の縁取り）
  * selectedYear の位置に縦線と点を出す。yMax を省くと系列の最大値。
+ * yTicks：縦軸の目盛り（省くと 0・半分・最大）。
+ * endLabels：線の右端に付ける2行のラベル（系列ごとに [1行目, 2行目]）。凡例の代わりに線へ直接名前を書く
  */
-export function lineChart({ years, series, selectedYear, yMax, yFormat = (v) => v, title, width = 320, height = 150, compact = false }) {
-  const pad = compact ? { t: 6, r: 6, b: 16, l: 6 } : { t: 10, r: 12, b: 22, l: 44 };
+export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat = (v) => v, title, width = 320, height = 150, compact = false, endLabels }) {
+  const pad = compact ? { t: 6, r: 6, b: 16, l: 6 } : { t: 10, r: endLabels ? 92 : 12, b: 22, l: 44 };
   const w = width - pad.l - pad.r;
   const h = height - pad.t - pad.b;
   const max = yMax ?? Math.max(...series.flatMap((s) => years.map((y) => s.values[y] ?? 0)), 1);
@@ -18,7 +20,7 @@ export function lineChart({ years, series, selectedYear, yMax, yFormat = (v) => 
 
   const parts = [];
   if (!compact) {
-    for (const v of [0, max / 2, max]) {
+    for (const v of yTicks ?? [0, max / 2, max]) {
       parts.push(`<line x1="${pad.l}" x2="${pad.l + w}" y1="${y(v)}" y2="${y(v)}" class="chart-grid"/>`);
       parts.push(`<text x="${pad.l - 4}" y="${y(v) + 3}" class="chart-axis" text-anchor="end">${esc(yFormat(v))}</text>`);
     }
@@ -44,6 +46,21 @@ export function lineChart({ years, series, selectedYear, yMax, yFormat = (v) => 
     const v = s.values[selectedYear];
     if (selectedYear !== undefined && v !== null && v !== undefined) {
       parts.push(`<circle cx="${x(selectedYear)}" cy="${y(v)}" r="3.5" fill="${s.color}" stroke="${s.outline ?? "#fff"}" stroke-width="1.5"/>`);
+    }
+  }
+  if (endLabels) {
+    // 右端の値の高さに置き、近すぎるときは上下に離す（2行分＝27px）
+    const GAP = 27;
+    const items = series
+      .map((s, i) => ({ s, lines: endLabels[i], y: y(s.values[years.at(-1)] ?? 0) }))
+      .sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + GAP);
+    const overflow = items.length ? items.at(-1).y + 14 - height : 0;
+    if (overflow > 0) for (const it of items) it.y -= overflow;
+    for (const it of items) {
+      const lx = pad.l + w + 6;
+      parts.push(`<text x="${lx}" y="${it.y - 1}" class="chart-end" fill="${it.s.color}">` +
+        `<tspan x="${lx}">${esc(it.lines[0])}</tspan><tspan x="${lx}" dy="13" class="chart-end-sub">${esc(it.lines[1])}</tspan></text>`);
     }
   }
   return `<svg xmlns="${NS}" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(title)}">${parts.join("")}</svg>`;

@@ -19,7 +19,7 @@
   /* 地図の線・影 */
   /* 2020年から減った分は、その柱の維持率の色を半透明にして描く（灰色の「推計上0」と区別するため） */
   --shadow-2020-opacity: 0.3;
-  --shadow-cap: #333333;    /* 2020年の高さの位置の細い線 */
+  --shadow-cap: #888888;    /* 2020年の高さの位置の細い線（柱より目立たないよう薄いグレー） */
   --zero-line: #4d4d4d;     /* 推計上0の点線 */
   --river: #3d8fd1;
   --area-line: #5b4a7a;     /* 地区（大字）の境界 */
@@ -147,6 +147,27 @@ body.is-presenting .controls { right: 16px; }
 .legend-toggle { display: none; }
 .panel-open { display: none; }
 .top18-message { margin: 6px 0 0; font-size: 13px; font-weight: 700; }
+.top18-sub { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--ink-sub); }
+
+/* 読み込み中（地図の上に重ねる） */
+.loading {
+  position: absolute; top: var(--top-h); left: 0; right: var(--panel-w); bottom: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: color-mix(in srgb, var(--page-bg) 85%, transparent); color: var(--ink); font-size: 15px; font-weight: 700;
+}
+.loading[hidden] { display: none; }
+.loading.is-error { color: var(--class-lt25); }
+.spinner {
+  width: 22px; height: 22px; border: 3px solid var(--line-soft); border-top-color: var(--ink); border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.spinner[hidden] { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* 初期表示に戻るボタン（ズームボタンの下） */
+.reset-view-ctrl .reset-view-btn { display: flex; align-items: center; justify-content: center; color: #333; }
+html.theme-dark .reset-view-ctrl .reset-view-btn { color: var(--ink); }
 
 /* パネル */
 .panel {
@@ -156,6 +177,24 @@ body.is-presenting .controls { right: 16px; }
 }
 .panel-handle { display: none; }
 .panel-section { padding: 18px 0; border-bottom: 1px solid var(--line-soft); scroll-margin-top: 8px; }
+/* メッシュ未選択：1行の案内だけ */
+.panel-section.is-hint { padding: 10px 0; }
+.mesh-hint { margin: 0; font-size: 12px; color: var(--ink-sub); }
+.mesh-hint::before { content: "👆 "; }
+.mesh-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.mesh-close {
+  flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; border: 0; border-radius: 50%;
+  background: none; color: var(--ink-sub); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.mesh-close:hover { background: var(--line-soft); color: var(--ink); }
+.mesh-close:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 0; }
+/* 下にまだ内容があるときのフェード（パネルの下端に貼り付く） */
+.panel-fade {
+  position: sticky; bottom: 0; height: 48px; margin: -48px -16px 0; pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--panel-bg) 0%, transparent), var(--panel-bg));
+  opacity: 0; transition: opacity 0.2s;
+}
+.panel.has-more .panel-fade { opacity: 1; }
 .panel-h { margin: 0 0 10px; font-size: 15.5px; font-weight: 800; letter-spacing: 0.02em; }
 .panel-id { font-family: var(--font-num); font-size: 11px; font-weight: 400; color: var(--ink-sub); }
 .panel-figure { margin: 0 0 6px; font-family: var(--font-num); font-size: 20px; font-weight: 700; }
@@ -179,6 +218,8 @@ body.is-presenting .controls { right: 16px; }
 .census-value { margin: 2px 0 0; font-family: var(--font-num); font-size: 20px; font-weight: 700; }
 .chart-grid { stroke: var(--chart-grid); stroke-width: 1; }
 .chart-axis { fill: var(--ink-sub); font-size: 10px; font-family: var(--font-num); }
+.chart-end { font-size: 11px; font-weight: 700; }
+.chart-end-sub { font-size: 10.5px; font-weight: 400; font-family: var(--font-num); }
 .chart-cursor { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.5; }
 
 /* このマップについて：画面の高さに収め、中身だけスクロール。閉じるボタンは上部に固定 */
@@ -270,7 +311,11 @@ body.is-presenting .controls { right: 16px; }
 }
 .mesh-tip .maplibregl-popup-tip { display: none; }
 .mesh-tip b { font-family: var(--font-num); font-size: 14px; }
+.tip-area { font-weight: 700; }
+.tip-row { display: flex; align-items: center; gap: 5px; }
+.tip-sub { color: var(--ink-sub); }
 .tip-class { display: flex; align-items: center; gap: 5px; color: var(--ink-sub); }
+.mesh-tip .tip-num { font-size: 12px; color: var(--ink); }
 .line-zero { border-top: 2px dotted var(--zero-line); }
 .line-river { border-top-color: var(--river); }
 .line-area { border-top: 1.5px dashed var(--area-line); }
@@ -297,7 +342,16 @@ body.is-presenting .controls { right: 16px; }
   .stat-pop { font-size: 30px; }
   .stat-diff { font-size: 14px; }
   #map { right: 0; }
+  .loading { right: 0; }
   .controls { left: 8px; right: 8px; padding: 8px 10px; }
+  /* 下部パネルのボタンは2段：上段＝上位18・グラフと詳細、下段＝角度・色 */
+  .control-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: stretch; }
+  .control-row .chip-button { padding: 0 12px; }
+  .control-row .chip-wrap { padding-top: 3px; padding-bottom: 3px; font-size: 12.5px; }
+  .control-row #top18Button { grid-column: 1; grid-row: 1; }
+  .control-row .panel-open { grid-column: 2; grid-row: 1; }
+  .control-row .view-toggle-sheet { grid-column: 1; grid-row: 2; justify-self: start; }
+  .control-row .color-seg-sheet { grid-column: 2; grid-row: 2; }
   .panel-open { display: inline-block; }
   /* ボトムシート：閉じているときは画面の外。開くと下から 70% まで */
   .panel {
@@ -331,7 +385,6 @@ body.is-presenting .controls { right: 16px; }
   .legend.is-open .legend-toggle::after { content: "▴"; }
   .view-toggle-ctrl { display: none !important; }
   .view-toggle-sheet { display: inline-block; }
-  .control-row { flex-wrap: wrap; }
   .legend-sub, .legend-lines { display: none; }
   .legend-title { font-size: 11.5px; white-space: nowrap; }
   .legend-items li { white-space: nowrap; gap: 5px; }

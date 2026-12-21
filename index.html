@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=aff71f57">
+<link rel="stylesheet" href="./css/style.css?v=20e6f097">
 </head>
 <body>
 <header class="site-header">
@@ -16,7 +16,7 @@
   <fieldset class="basemap-switch" id="basemapSwitch">
     <legend class="visually-hidden">背景地図</legend>
   </fieldset>
-  <button type="button" class="present-button" id="presentButton" aria-pressed="false" title="右のパネルを畳んで地図を広げる（発表用）">全画面</button>
+  <button type="button" class="present-button" id="presentButton" aria-pressed="false" title="右のパネルを畳んで地図を広げる（発表用）">地図を広げる</button>
   <button type="button" class="about-button" id="aboutButton" aria-haspopup="dialog" aria-label="このマップについて"><span class="about-long">このマップについて</span><span class="about-short" aria-hidden="true">?</span></button>
 </header>
 
@@ -26,6 +26,7 @@
 </p>
 
 <main id="map" aria-label="横瀬町の将来推計人口の3D地図"></main>
+<div class="loading" id="loading" role="status"><span class="spinner" aria-hidden="true"></span><span id="loadingText">読み込み中…</span></div>
 
 <section class="legend" aria-labelledby="legendTitle">
   <button type="button" class="legend-toggle" id="legendToggle" aria-expanded="false" aria-controls="legendBody">凡例</button>
@@ -57,11 +58,12 @@
     <button type="button" class="panel-close" id="panelClose" aria-label="閉じる">×</button>
   </div>
   <section class="panel-section" id="meshSection" aria-live="polite"></section>
-  <section class="panel-section" id="townSection"></section>
   <section class="panel-section" id="areaSection"></section>
   <section class="panel-section" id="clusterSection"></section>
   <section class="panel-section" id="censusSection"></section>
+  <section class="panel-section" id="townSection"></section>
   <p class="panel-footnote">推計であって確定した未来ではありません。詳しくは「このマップについて」。</p>
+  <div class="panel-fade" aria-hidden="true"></div>
 </aside>
 
 <section class="controls" aria-label="年の選択">
@@ -79,7 +81,7 @@
     </div>
   </div>
   <div class="control-row">
-    <button type="button" class="chip-button chip-wrap" id="top18Button" aria-pressed="false"><span class="nowrap">2070年の町＝</span><span class="nowrap">今の18ブロック分</span></button>
+    <button type="button" class="chip-button chip-wrap" id="top18Button" aria-pressed="false"><span class="nowrap">2070年の人口＝</span><span class="nowrap">2020年の上位18ブロック分</span></button>
     <button type="button" class="chip-button view-toggle-sheet" data-view-toggle aria-pressed="false">真上から見る</button>
     <div class="color-seg color-seg-sheet" role="group" aria-label="色の意味">
       <span class="color-seg-label">色</span>
@@ -121,6 +123,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=aff71f57"></script>
+<script type="module" src="./js/main.js?v=20e6f097"></script>
 </body>
 </html>
