@@ -24,6 +24,7 @@
   --river: #3d8fd1;
   --area-line: #5b4a7a;     /* 地区（大字）の境界 */
   --top18: #ffd400;         /* 上位18ブロックの強調枠 */
+  --focus: #ff8a00;         /* カード・地区名で強調したメッシュの枠 */
   --selected: #111111;      /* 選択メッシュの枠 */
   --station: #1f2933;
 
@@ -177,6 +178,30 @@ html.theme-dark .reset-view-ctrl .reset-view-btn { color: var(--ink); }
 }
 .panel-handle { display: none; }
 .panel-section { padding: 18px 0; border-bottom: 1px solid var(--line-soft); scroll-margin-top: 8px; }
+/* この地図からわかること（押すと地図で強調） */
+.insights { display: grid; gap: 8px; }
+.insight {
+  display: grid; gap: 1px; width: 100%; padding: 8px 12px; text-align: left; cursor: pointer;
+  border: 1px solid rgba(0, 0, 0, 0.14); border-left: 4px solid var(--focus); border-radius: 8px;
+  background: var(--panel-bg); color: var(--ink); font: inherit;
+}
+.insight:hover { background: color-mix(in srgb, var(--focus) 6%, var(--panel-bg)); }
+.insight[aria-pressed="true"] { background: color-mix(in srgb, var(--focus) 16%, var(--panel-bg)); border-color: var(--focus); }
+.insight:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 2px; }
+.insight-title { font-size: 12.5px; font-weight: 700; }
+.insight-note { font-weight: 400; color: var(--ink-sub); }
+.insight-figure { font-family: var(--font-num); font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
+.insight-sub { font-size: 11.5px; color: var(--ink-sub); }
+/* 表の名前（押すと地図で強調） */
+.series-name {
+  display: inline-flex; align-items: center; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted rgba(0, 0, 0, 0.35); text-underline-offset: 3px;
+}
+.series-name:hover { background: color-mix(in srgb, var(--focus) 10%, transparent); }
+.series-name[aria-pressed="true"] { background: color-mix(in srgb, var(--focus) 22%, transparent); font-weight: 700; }
+.series-name:focus-visible { outline: 3px solid var(--class-ge75); outline-offset: 1px; }
+.chart-end.is-link { cursor: pointer; }
+.chart-end.is-active tspan:first-child { text-decoration: underline; }
 /* メッシュ未選択：1行の案内だけ */
 .panel-section.is-hint { padding: 10px 0; }
 .mesh-hint { margin: 0; font-size: 12px; color: var(--ink-sub); }
@@ -255,6 +280,7 @@ html.theme-dark .reset-view-ctrl .reset-view-btn { color: var(--ink); }
 .legend-title { margin: 0; font-size: 13px; }
 .legend-sub { margin: 1px 0 0; color: var(--ink-sub); line-height: 1.45; font-size: 11.5px; }
 .legend-height { margin-bottom: 6px; color: var(--ink); font-weight: 700; font-size: 12px; }
+.legend-scale { margin: 0 0 6px; font-size: 11px; line-height: 1.45; color: var(--ink-sub); }
 .legend-items { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .legend-items li { display: flex; align-items: center; gap: 6px; }
 .legend-lines { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0, 0, 0, 0.1); }

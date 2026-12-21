@@ -10,7 +10,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * yTicks：縦軸の目盛り（省くと 0・半分・最大）。
  * endLabels：線の右端に付ける2行のラベル（系列ごとに [1行目, 2行目]）。凡例の代わりに線へ直接名前を書く
  */
-export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat = (v) => v, title, width = 320, height = 150, compact = false, endLabels }) {
+export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat = (v) => v, title, width = 320, height = 150, compact = false, endLabels, endLabelFocus }) {
   const pad = compact ? { t: 6, r: 6, b: 16, l: 6 } : { t: 10, r: endLabels ? 92 : 12, b: 22, l: 44 };
   const w = width - pad.l - pad.r;
   const h = height - pad.t - pad.b;
@@ -52,14 +52,16 @@ export function lineChart({ years, series, selectedYear, yMax, yTicks, yFormat =
     // 右端の値の高さに置き、近すぎるときは上下に離す（2行分＝27px）
     const GAP = 27;
     const items = series
-      .map((s, i) => ({ s, lines: endLabels[i], y: y(s.values[years.at(-1)] ?? 0) }))
+      .map((s, i) => ({ s, lines: endLabels[i], focus: endLabelFocus?.[i], y: y(s.values[years.at(-1)] ?? 0) }))
       .sort((a, b) => a.y - b.y);
     for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + GAP);
     const overflow = items.length ? items.at(-1).y + 14 - height : 0;
     if (overflow > 0) for (const it of items) it.y -= overflow;
     for (const it of items) {
       const lx = pad.l + w + 6;
-      parts.push(`<text x="${lx}" y="${it.y - 1}" class="chart-end" fill="${it.s.color}">` +
+      // 押すと地図で強調（キーボードでは下の表の名前のボタンを使う）
+      const focus = it.focus ? ` data-focus="${esc(it.focus)}"` : "";
+      parts.push(`<text x="${lx}" y="${it.y - 1}" class="chart-end${it.focus ? " is-link" : ""}" fill="${it.s.color}"${focus}>` +
         `<tspan x="${lx}">${esc(it.lines[0])}</tspan><tspan x="${lx}" dy="13" class="chart-end-sub">${esc(it.lines[1])}</tspan></text>`);
     }
   }

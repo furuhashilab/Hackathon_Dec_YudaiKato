@@ -1,8 +1,8 @@
 // 地図の初期化と状態管理
-import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=20e6f097";
-import { initYearSlider } from "./controls.js?v=20e6f097";
-import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=20e6f097";
-import { formatPop, formatRate, renderAreas, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=20e6f097";
+import { addAreaLabels, addDataLayers, addStationLabels, CLASSES, HEIGHT_PER_PERSON, meshAt, meshFrames, POP_CLASSES, popClass, setColorMode, setFocus, setPosition, setSelected, setShadowVisible, setTop18, setZeroYear } from "./layers.js?v=818e79e0";
+import { initYearSlider } from "./controls.js?v=818e79e0";
+import { BASEMAPS, DEFAULT_BASEMAP, muteBasemap, switchBasemap } from "./basemaps.js?v=818e79e0";
+import { formatPop, formatRate, renderAreas, renderInsights, renderCensusCard, renderClusters, renderMesh, renderTown } from "./panel.js?v=818e79e0";
 
 const DATA = {
   mesh: "./data/processed/yokoze_mesh.geojson",
@@ -13,8 +13,6 @@ const DATA = {
 };
 
 const INITIAL_PITCH = 45;
-// スマホの初期ズーム：データの範囲（東西）の約7割が見えるところまで寄せる
-const MOBILE_VISIBLE_SHARE = 0.7;
 
 // 地図のボタンの読み上げ名（MapLibre の locale）
 const LOCALE = {
@@ -38,7 +36,7 @@ const THEME = new URLSearchParams(location.search).get("theme") === "dark" ? "da
 document.documentElement.classList.toggle("theme-dark", THEME === "dark");
 const MOBILE = window.matchMedia("(max-width: 767px)");
 
-const state = { viewTop: false, colorMode: "rate", year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
+const state = { focus: null, viewTop: false, colorMode: "rate", year: 2020, mesh: null, frames: null, areas: null, rivers: null, stations: null, summary: null, selectedId: null, top18: false, basemap: DEFAULT_BASEMAP };
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const $ = (id) => document.getElementById(id);
@@ -64,7 +62,54 @@ function renderPanel() {
   renderTown($("townSection"), summary, year);
   renderAreas($("areaSection"), summary, year);
   renderClusters($("clusterSection"), summary, year);
+  syncFocusButtons();
   updatePanelFade();
+}
+
+// ------------------------------------------- カード・地区名からの強調（data-focus）
+// キー：town（全メッシュ）／area:<地区名>／cluster:isolated／cluster:main
+function focusFilter(key) {
+  if (key === "town") return ["has", "MESH_ID"];
+  if (key.startsWith("area:")) return ["==", ["get", "area"], key.slice(5)];
+  if (key === "cluster:isolated") return ["==", ["get", "isolated"], true];
+  if (key === "cluster:main") return ["!=", ["get", "isolated"], true];
+  return null;
+}
+function focusFeatures(key) {
+  const fs = state.mesh.features;
+  if (key.startsWith("area:")) return fs.filter((f) => f.properties.area === key.slice(5));
+  if (key === "cluster:isolated") return fs.filter((f) => f.properties.isolated);
+  if (key === "cluster:main") return fs.filter((f) => !f.properties.isolated);
+  return fs;
+}
+function syncFocusButtons() {
+  for (const b of document.querySelectorAll("[data-focus]")) {
+    const on = b.dataset.focus === state.focus;
+    if (b.tagName === "BUTTON") b.setAttribute("aria-pressed", String(on));
+    else b.classList.toggle("is-active", on);
+  }
+}
+
+function initFocus(map) {
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-focus]");
+    if (!el) return;
+    const key = el.dataset.focus;
+    if (state.focus === key) {
+      // もう一度押すと解除（視点はそのまま）
+      state.focus = null;
+      setFocus(map, null);
+    } else {
+      state.focus = key;
+      setTop18UI(false); // 上位18の強調とは同時に使わない
+      setFocus(map, focusFilter(key));
+      if (MOBILE.matches) setSheetOpen(false); // スマホはシートを閉じて地図を見せる
+      const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TOP_VIEW_MS;
+      const pitch = map.getPitch() < TOP_PITCH ? 0 : INITIAL_PITCH;
+      map.easeTo({ ...cameraFor(map, focusFeatures(key), { pitch }), duration });
+    }
+    syncFocusButtons();
+  });
 }
 
 /** パネルの下にまだ内容があるときだけ、下端をフェードさせる */
@@ -131,7 +176,7 @@ function renderSummaryBar() {
   const p20 = town.population["2020"], p70 = town.population["2070"];
   const iso = clusters.isolated.population;
   $("summaryMain").innerHTML =
-    `横瀬町の人口 <b>${nf.format(Math.round(p20))}人</b>（2020年）→ <b>${nf.format(Math.round(p70))}人</b>（2070年推計、${pctText(p70, p20)}）｜離れた集落は <b>${pctText(iso["2070"], iso["2020"])}</b>`;
+    `横瀬町の人口 <b>${nf.format(Math.round(p20))}人</b>（2020年）→ <b>${nf.format(Math.round(p70))}人</b>（2070年推計、${pctText(p70, p20)}）｜離れた居住地は <b>${pctText(iso["2070"], iso["2020"])}</b>`;
   // バーの高さ（折り返しで変わる）を CSS 変数に入れ、地図・パネル・凡例の上端をそろえる
   const bar = $("summaryBar");
   const setH = () => document.documentElement.style.setProperty("--bar-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
@@ -355,30 +400,28 @@ function initPresentMode(map) {
   });
 }
 
-/**
- * 初期視点：柱の範囲が、地図の見える部分（凡例と下部パネルを除いた領域）に収まる最大の大きさになるよう合わせる。
- * 傾けた状態で範囲の四隅を画面に投影し、はみ出し・余りに応じてズームと中心を数回補正する
- * （真上から合わせてから傾けると、縦が縮んで町が小さくなるため）。上の余白は高い柱が伸びる分。
- */
 /** 地図の中で、凡例・下部パネル・右上のボタンを除いた「町を置ける領域」（地図コンテナ内の座標） */
 function freeArea(map, topExtra) {
   const box = map.getContainer().getBoundingClientRect();
   const controls = document.querySelector(".controls").getBoundingClientRect();
   const legend = document.querySelector(".legend").getBoundingClientRect();
   return MOBILE.matches
-    ? { left: 16, right: box.width - 48, top: legend.bottom - box.top + topExtra, bottom: controls.top - box.top - 10 }
+    // スマホはデータを下に寄せる（fitCamera）ので、右上のズームボタンとは重ならない。左右は端まで使う
+    ? { left: 10, right: box.width - 10, top: legend.bottom - box.top + topExtra, bottom: controls.top - box.top - 10 }
     : { left: legend.right - box.left + 16, right: box.width - 48, top: topExtra, bottom: controls.top - box.top - 16 };
 }
 
 /**
- * 地面の四隅に加えて、各メッシュの柱の頭（全年の最大の高さ）も画面に投影して合わせる。
- * 背の高い柱の頭が地図の上端（結論バーの下）で切れないようにするため
+ * features（メッシュ）が「町を置ける領域」に収まる最大の大きさになる視点を求めて、地図をそこへ動かす（jumpTo）。
+ * 傾けた状態で範囲の四隅と各メッシュの柱の頭（全年の最大の高さ）を画面に投影し、はみ出し・余りに応じてズームと中心を数回補正する
+ * （柱の頭を入れるのは、背の高い柱が地図の上端＝結論バーの下で切れないようにするため）。
+ * スマホは縦に余りが出やすいので、データを領域の下側に寄せる（下の空いた部分を使う）
  */
-function initialCamera(map, bounds, mesh) {
+function fitCamera(map, features, { pitch = INITIAL_PITCH, maxZoom = 15 } = {}) {
   const target = freeArea(map, 14);
-  const [[w, s], [e, n]] = bounds;
+  const [[w, s], [e, n]] = meshBounds({ features });
   const ground = [[w, s], [e, s], [e, n], [w, n]].map((c) => ({ m: maplibregl.MercatorCoordinate.fromLngLat(c), h: 0 }));
-  const tops = mesh.features.map((f) => {
+  const tops = pitch < TOP_PITCH ? [] : features.map((f) => {
     const ring = f.geometry.coordinates[0];
     const lng = ring.reduce((a, c) => a + c[0], 0) / ring.length, lat = ring.reduce((a, c) => a + c[1], 0) / ring.length;
     const maxPop = Math.max(...state.summary.years.map((y) => f.properties[`PTN_${y}`]));
@@ -389,33 +432,25 @@ function initialCamera(map, bounds, mesh) {
   const project = (pt) => (typeof map.transform.coordinatePoint === "function"
     ? map.transform.coordinatePoint(pt.m, pt.h)
     : map.project(pt.m.toLngLat()));
-  map.jumpTo({ center: [(w + e) / 2, (s + n) / 2], zoom: 12, pitch: INITIAL_PITCH, bearing: 0 });
-  for (let i = 0; i < 6; i++) {
+  map.jumpTo({ center: [(w + e) / 2, (s + n) / 2], zoom: 12, pitch, bearing: 0 });
+  for (let i = 0; i < 8; i++) {
     const pts = points.map(project);
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-    const k = Math.min((target.right - target.left) / (Math.max(...xs) - Math.min(...xs)),
-                       (target.bottom - target.top) / (Math.max(...ys) - Math.min(...ys)));
+    const dataH = Math.max(...ys) - Math.min(...ys);
+    const k = Math.min((target.right - target.left) / (Math.max(...xs) - Math.min(...xs)), (target.bottom - target.top) / dataH);
     const mid = map.unproject([(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]);
-    const want = map.unproject([(target.left + target.right) / 2, (target.top + target.bottom) / 2]);
+    const wantY = MOBILE.matches ? target.bottom - dataH / 2 : (target.top + target.bottom) / 2;
+    const want = map.unproject([(target.left + target.right) / 2, wantY]);
     const c = map.getCenter();
-    map.jumpTo({ center: [c.lng + (mid.lng - want.lng), c.lat + (mid.lat - want.lat)], zoom: map.getZoom() + Math.log2(k) });
+    map.jumpTo({ center: [c.lng + (mid.lng - want.lng), c.lat + (mid.lat - want.lat)], zoom: Math.min(maxZoom, map.getZoom() + Math.log2(k)) });
   }
-  if (MOBILE.matches) {
-    // スマホ：全体を収めると小さいので、東西の約7割が見えるまで寄せる。西端（メインの塊）をそろえ、東の端を画面の外に出す
-    const westBefore = map.project([w, (s + n) / 2]).x;
-    map.jumpTo({ zoom: map.getZoom() + Math.log2(1 / MOBILE_VISIBLE_SHARE) });
-    const westAfter = map.project([w, (s + n) / 2]).x;
-    const c = map.getCenter();
-    const shifted = map.unproject([map.project(c).x + (westAfter - westBefore), map.project(c).y]);
-    map.jumpTo({ center: shifted });
-  }
-  return { center: map.getCenter(), zoom: map.getZoom(), pitch: INITIAL_PITCH, bearing: 0 };
+  return { center: map.getCenter(), zoom: map.getZoom(), pitch, bearing: 0 };
 }
 
-/** 現在の視点を動かさずに初期視点を計算する（初期表示に戻るボタン用。画面の大きさが変わっていても合わせ直す） */
-function computeInitialCamera(map, mesh) {
+/** 現在の視点を動かさずに、features に合わせた視点を計算する */
+function cameraFor(map, features, opts) {
   const now = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-  const cam = initialCamera(map, meshBounds(mesh), mesh);
+  const cam = fitCamera(map, features, opts);
   map.jumpTo(now);
   return cam;
 }
@@ -436,11 +471,20 @@ function initTop18(map) {
     `2070年の町全体 ${nf.format(Math.round(town.population["2070"]))}人 ≒ 2020年の上位18ブロック ${nf.format(Math.round(top18.population_2020))}人` +
     `<span class="top18-sub">黄色の枠の柱は2020年の高さ。2070年も${inhabited2070}メッシュに人が住む推計です</span>`;
   button.addEventListener("click", () => {
-    state.top18 = !state.top18;
-    button.setAttribute("aria-pressed", String(state.top18));
-    message.hidden = !state.top18;
+    setTop18UI(!state.top18);
+    if (state.top18) {
+      state.focus = null; // カードの強調は解除（setTop18 がレイヤ側も解除する）
+      syncFocusButtons();
+    }
     setTop18(map, state.top18);
   });
+}
+
+/** 上位18ボタンの表示と state だけを変える（レイヤは呼び出し側） */
+function setTop18UI(on) {
+  state.top18 = on;
+  $("top18Button").setAttribute("aria-pressed", String(on));
+  $("top18Message").hidden = !on;
 }
 
 // 背景地図の切り替え。年・選択メッシュ・上位18の状態は state に持ち、style.load で addDataLayers() が復元する
@@ -484,6 +528,11 @@ async function main() {
   renderLegend();
   renderPanel();
   renderCensusCard($("censusSection"), summary);
+  renderInsights($("insightSection"), summary, mesh);
+  syncFocusButtons();
+  for (const el of document.querySelectorAll("[data-height-scale]")) {
+    el.textContent = `高さ：1人＝${HEIGHT_PER_PERSON}m（100人＝${100 * HEIGHT_PER_PERSON}m）。建物や標高ではありません`;
+  }
   initPanelControls();
   initLegendToggle();
 
@@ -498,27 +547,41 @@ async function main() {
     locale: LOCALE,
   });
   map.once("load", hideLoading);
-  const cam = initialCamera(map, bounds, mesh);
-  if (cam) map.jumpTo(cam);
   map.setMaxBounds(panBounds(bounds));
-  // スマホでは帰属表示を最初から畳む（ⓘで開閉）。MapLibre は compact でも、出典がそろった時点で開いた状態にするため、
-  // 読み込み後（load と最初の idle）に畳む。ⓘを押せば開く
+  // 初期視点。帰属表示の行数（出典が届くと増える／スマホで畳むと減る）で下部パネルの位置が変わるので、
+  // 利用者がまだ地図を動かしていない間は、そのたびに合わせ直す（refitInitial）
+  let autoFit = true, fitting = false;
+  const refitInitial = () => {
+    if (!autoFit) return;
+    fitting = true;
+    fitCamera(map, mesh.features);
+    fitting = false;
+  };
+  refitInitial();
+  map.on("movestart", () => { if (!fitting) autoFit = false; });
+  // スマホでは帰属表示を最初から畳む（ⓘで開閉）。MapLibre は compact でも、出典が届いた時点で開いた状態にするため、
+  // 利用者がⓘを押すまでは、出典が更新されるたびに畳む
   if (MOBILE.matches) {
+    let userToggled = false;
     const minimizeAttrib = () => {
       const el = map.getContainer().querySelector(".maplibregl-ctrl-attrib.maplibregl-compact");
-      if (!el) return;
+      if (!el || userToggled) return;
       el.classList.remove("maplibregl-compact-show");
       el.removeAttribute("open");
     };
+    map.getContainer().addEventListener("click", (e) => {
+      if (e.target.closest(".maplibregl-ctrl-attrib-button")) userToggled = true;
+    }, true);
+    map.on("styledata", minimizeAttrib);
+    map.on("sourcedata", minimizeAttrib);
     map.once("load", minimizeAttrib);
-    map.once("idle", minimizeAttrib);
   }
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
   map.addControl(new ResetViewControl(() => {
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TOP_VIEW_MS;
     applyTilt(map, false);
     applyColorMode(map, "rate");
-    map.easeTo({ ...computeInitialCamera(map, mesh), duration });
+    map.easeTo({ ...cameraFor(map, mesh.features), duration });
   }), "top-right");
   map.addControl(new ViewToggleControl(), "top-right");
   map.addControl(new ColorModeControl(), "top-right");
@@ -527,8 +590,14 @@ async function main() {
   // 下部の操作パネルが帰属表示（出典）を隠さないよう、帰属表示の高さを CSS 変数に入れる
   const attrib = map.getContainer().querySelector(".maplibregl-ctrl-bottom-right");
   if (attrib) {
+    let lastH = null;
     new ResizeObserver(() => {
-      document.documentElement.style.setProperty("--attrib-h", `${Math.ceil(attrib.getBoundingClientRect().height)}px`);
+      const h = Math.ceil(attrib.getBoundingClientRect().height);
+      document.documentElement.style.setProperty("--attrib-h", `${h}px`);
+      if (h !== lastH) {
+        lastH = h;
+        refitInitial();
+      }
     }).observe(attrib);
   }
 
@@ -536,10 +605,12 @@ async function main() {
     muteBasemap(map, state.basemap);
     addDataLayers(map, state);
     setTop18(map, state.top18);
+    hideLoading(); // 柱が出たら消す（背景のタイルの読み込み完了＝load は待たない）
   });
   addAreaLabels(map, areas);
   addStationLabels(map, stations);
   initTop18(map);
+  initFocus(map);
   initBasemapSwitch(map);
   initPresentMode(map);
   initTooltip(map);
@@ -552,7 +623,7 @@ async function main() {
     renderMesh($("meshSection"), summary, selectedProps(), state.year);
     if (id) {
       if (MOBILE.matches) setSheetOpen(true);
-      $("panel").scrollTo({ top: 0, behavior: "smooth" }); // 詳細はパネルの一番上
+      $("meshSection").scrollIntoView({ block: "start", behavior: "smooth" }); // 詳細をパネルの上端に（カードの直下）
     }
     updatePanelFade();
   };

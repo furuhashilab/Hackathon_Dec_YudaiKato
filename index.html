@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <meta name="description" content="流域で読む、横瀬町のこれから。横瀬町の250mメッシュ将来推計人口（2020〜2070年）のWebマップ">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="./css/style.css?v=20e6f097">
+<link rel="stylesheet" href="./css/style.css?v=818e79e0">
 </head>
 <body>
 <header class="site-header">
@@ -35,11 +35,13 @@
     <h2 class="legend-title" id="legendTitle">色＝2070年までにどれだけ残るか</h2>
     <p class="legend-sub">（維持率＝2070年人口÷2020年人口）</p>
     <p class="legend-sub legend-height">高さ＝選択した年の人口</p>
+    <p class="legend-scale" data-height-scale></p>
     <ul class="legend-items" id="legendItems"></ul>
   </div>
   <div class="legend-pop">
     <h2 class="legend-title">色＝選択した年の人口</h2>
     <p class="legend-sub">（1メッシュあたり）</p>
+    <p class="legend-scale" data-height-scale></p>
     <p class="legend-sub legend-height"><span id="popLegendYear">2020年</span>のメッシュ数</p>
     <ul class="legend-items" id="popLegendItems"></ul>
   </div>
@@ -57,6 +59,7 @@
     <span class="panel-handle-title">グラフと詳細</span>
     <button type="button" class="panel-close" id="panelClose" aria-label="閉じる">×</button>
   </div>
+  <section class="panel-section" id="insightSection" aria-labelledby="insightTitle"></section>
   <section class="panel-section" id="meshSection" aria-live="polite"></section>
   <section class="panel-section" id="areaSection"></section>
   <section class="panel-section" id="clusterSection"></section>
@@ -98,14 +101,14 @@
     <form method="dialog"><button class="chip-button" type="submit">閉じる</button></form>
   </div>
   <div class="about-body">
-  <p>横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、国勢調査の大字（横瀬地区／芦ヶ久保地区）と、メッシュのつながり方（メインの塊／離れた集落）で読むWebマップです。柱の高さは選択した年の人口、色は2070年までの維持率（2070年÷2020年）です。</p>
+  <p>横瀬町の250mメッシュ将来推計人口（2020〜2070年）を、国勢調査の大字（横瀬地区／芦ヶ久保地区）と、メッシュのつながり方（メインの塊／離れた居住地）で読むWebマップです。柱の高さは選択した年の人口、色は2070年までの維持率（2070年÷2020年）です。</p>
   <h3>注意</h3>
   <ul>
     <li>この地図は、国土交通省「250mメッシュ別将来推計人口データ（R6国政局推計）」を加工して作成しました（CC BY 4.0）。</li>
     <li>2020年は国勢調査に基づく調整済みの値、2025年以降は推計値です。出生・死亡・人口移動の仮定に基づく試算で、将来を確定的に予測するものではありません。</li>
     <li>「推計上0」は推計の結果として人口が0になったことを示し、実際にその場所が無人になると断定するものではありません。</li>
     <li>約250mのメッシュは町の境界をまたぐ場合があります。メッシュの選定は公式の行政区域コードに従っています。</li>
-    <li>地区は、令和2年国勢調査の小地域（大字横瀬・大字芦ケ久保）の境界に、各メッシュの中心点が入るかで分けました。どちらにも入らない1メッシュは最寄りの大字に含めています。表記は駅名に合わせて「芦ヶ久保」に揃えました。「メインの塊／離れた集落」は、メッシュが辺または角で接してつながる範囲で分けた区分です。</li>
+    <li>地区は、令和2年国勢調査の小地域（大字横瀬・大字芦ケ久保）の境界に、各メッシュの中心点が入るかで分けました。どちらにも入らない1メッシュは最寄りの大字に含めています。表記は駅名に合わせて「芦ヶ久保」に揃えました。「メインの塊／離れた居住地」は、メッシュが辺または角で接してつながる範囲で分けた区分です。メッシュの隣接関係で機械的に分けたもので、実際の集落の範囲とは一致しない場合があります。</li>
     <li>推計データでは、人口の少ないメッシュの年齢別人口は秘匿され、近くのメッシュに合算されています。柱の高さやグラフの人数（総人口）は、この秘匿の影響を受けません。</li>
     <li>高齢化率（65歳以上の割合）は、合算後の年齢別人口から計算しています。2035〜2070年は毎年1組、合算が地区をまたぐため、地区別の高齢化率にはその分の誤差が入ります（町全体の値には影響しません）。メッシュごとの高齢化率は出していません。</li>
     <li>2025年の比較に使った7,227人は令和7年国勢調査の速報値（埼玉県、2026年5月20日発表）です。推計の7,422人は160メッシュの合計です。</li>
@@ -123,6 +126,6 @@
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script type="module" src="./js/main.js?v=20e6f097"></script>
+<script type="module" src="./js/main.js?v=818e79e0"></script>
 </body>
 </html>

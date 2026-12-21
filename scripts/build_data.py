@@ -410,7 +410,7 @@ def summary(out: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, info: dict, area_inf
             "2020年は国勢調査に基づく値、2025年以降は推計値",
             "area は令和2年国勢調査の小地域（大字）境界（e-Stat）にメッシュの中心点が入るかで割り当て。どれにも入らないメッシュは最寄りの大字。表示名は 大字横瀬→横瀬地区、大字芦ケ久保→芦ヶ久保地区（表記を「芦ヶ久保」に統一）",
             f"area の境界：{AREA_ATTRIBUTION}",
-            "cluster はメッシュ格子の8近傍の連結成分。isolated はメインの塊以外（離れた集落）",
+            "cluster はメッシュ格子の8近傍の連結成分。isolated はメインの塊以外（離れた居住地）",
             "aged_65_rate は 65歳以上人口÷総数（2025年以降のみ。2020年は年齢属性なし）。秘匿のため近隣メッシュと合算された値を含むので、町全体・地区単位の集計値としてだけ使う",
         ],
     }
@@ -486,7 +486,7 @@ def validate(out: gpd.GeoDataFrame, age: dict, comp: pd.DataFrame, info: dict, a
     L.append("")
     L.append("## 6. 連結成分（cluster）")
     L.append("")
-    L.append(f"`cluster`：メッシュ格子の8近傍（辺または角で接する）の連結成分。2020年人口の多い順に A01, A02, … と命名。メッシュ数が最大の {info['main_cluster']} をメインの塊とし、それ以外を `isolated = true`（離れた集落）とする。")
+    L.append(f"`cluster`：メッシュ格子の8近傍（辺または角で接する）の連結成分。2020年人口の多い順に A01, A02, … と命名。メッシュ数が最大の {info['main_cluster']} をメインの塊とし、それ以外を `isolated = true`（離れた居住地）とする。")
     L.append("")
     L.append("| cluster | isolated | メッシュ数 | 2020年人口 | 2070年人口 |")
     L.append("|---|---|---:|---:|---:|")

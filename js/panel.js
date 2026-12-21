@@ -1,5 +1,5 @@
 // 右パネル（PC）／ボトムシート（スマホ）の中身
-import { lineChart, toIndex } from "./charts.js?v=20e6f097";
+import { lineChart, toIndex } from "./charts.js?v=818e79e0";
 
 const nf = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 0 });
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -32,6 +32,35 @@ export function formatRate(r) {
 
 const formatPct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
 
+// ------------------------------------------------------ この地図からわかること
+/**
+ * 3枚のカード。押すと該当するメッシュを強調して地図を移動する（main.js が data-focus を見て処理）。
+ * 数値はすべて summary.json とメッシュのデータから計算する
+ */
+export function renderInsights(el, summary, mesh) {
+  const pct = (now, base) => `${now >= base ? "+" : "−"}${Math.abs(((now - base) / base) * 100).toFixed(1)}%`;
+  const town = summary.town.population;
+  const area = "芦ヶ久保地区";
+  const ap = summary.areas[area].population;
+  const iso = summary.clusters.isolated.population;
+  const zero = mesh.features.filter((f) => f.properties.class === "zero");
+  const zeroIso = zero.filter((f) => f.properties.isolated).length;
+  const card = (key, title, figure, sub) => `
+    <button type="button" class="insight" data-focus="${esc(key)}" aria-pressed="false">
+      <span class="insight-title">${title}</span>
+      <span class="insight-figure">${figure}</span>
+      <span class="insight-sub">${sub}</span>
+    </button>`;
+  el.innerHTML = `
+    <h2 class="panel-h" id="insightTitle">この地図からわかること</h2>
+    <div class="insights">
+      ${card("town", "町全体", `${nf.format(Math.round(town["2020"]))}人→${nf.format(Math.round(town["2070"]))}人`, `2020→2070年 ${pct(town["2070"], town["2020"])}`)}
+      ${card(`area:${area}`, `${area}<span class="insight-note">（横瀬川の上流側）</span>`, pct(ap["2070"], ap["2020"]), "2020→2070年")}
+      ${card("cluster:isolated", "離れた居住地", pct(iso["2070"], iso["2020"]), `推計上0の${zero.length}メッシュのうち${zeroIso}`)}
+    </div>
+    <p class="panel-note">カードを押すと、該当するメッシュを地図で強調します（もう一度押すと解除）</p>`;
+}
+
 // ---------------------------------------------------------------- 町全体
 export function renderTown(el, summary, year) {
   const pop = summary.town.population;
@@ -59,7 +88,7 @@ function groupTable(rows, year, { aged = false } = {}) {
   return `<table class="panel-table">
     <thead><tr><th></th><th>${year}年</th><th>2020年比</th>${aged ? "<th>高齢化率</th>" : ""}</tr></thead>
     <tbody>${rows.map((r) => `<tr>
-      <th><span class="series-key" style="border-color:${r.color};${r.dash ? "border-style:dashed" : ""}"></span>${esc(r.label)}</th>
+      <th><button type="button" class="series-name" data-focus="${esc(r.focus)}" aria-pressed="false" title="地図で強調"><span class="series-key" style="border-color:${r.color};${r.dash ? "border-style:dashed" : ""}"></span>${esc(r.label)}</button></th>
       <td>${formatPop(r.values[year])}</td>
       <td>${r.values["2020"] > 0 ? `${(((r.values[year] - r.values["2020"]) / r.values["2020"]) * 100).toFixed(1).replace("-", "−")}%` : "—"}</td>
       ${aged ? `<td>${year === 2020 ? "—" : formatPct(r.aged?.[String(year)])}</td>` : ""}
@@ -75,6 +104,7 @@ function indexChart(summary, rows, year, title) {
     series: rows.map((r) => ({ label: r.label, values: toIndex(r.values), color: r.color, dash: r.dash })),
     // 線の右端に名前と、最後の年（2070年）の2020年比
     endLabels: rows.map((r) => [r.label, `${last}年 ${pctChange(r.values[last], r.values["2020"])}`]),
+    endLabelFocus: rows.map((r) => r.focus),
     selectedYear: year,
     yMax: 100,
     yTicks: [0, 50, 100],
@@ -91,10 +121,11 @@ export function renderAreas(el, summary, year) {
     aged: summary.areas[name].aged_65_rate,
     color: colors[i],
     meshes: summary.areas[name].meshes,
+    focus: `area:${name}`,
   }));
   el.innerHTML = `
     <h2 class="panel-h">地区別の推移</h2>
-    <p class="panel-note">2020年＝100 とした指数。人数は下の表</p>
+    <p class="panel-note">2020年＝100 とした指数。人数は下の表。地区名を押すと地図で強調</p>
     ${indexChart(summary, rows, year, "地区別の人口の推移（2020年＝100）")}
     ${groupTable(rows, year, { aged: true })}
     <p class="panel-note">地区＝国勢調査の大字（${rows.map((r) => `${esc(r.label)} ${r.meshes}メッシュ`).join("、")}）。地区別の高齢化率は秘匿・合算の誤差を含みます（「このマップについて」）</p>`;
@@ -103,15 +134,15 @@ export function renderAreas(el, summary, year) {
 export function renderClusters(el, summary, year) {
   const c = summary.clusters;
   const rows = [
-    { label: "メインの塊", values: c.main.population, color: cssVar("--series-main"), meshes: c.main.meshes },
-    { label: "離れた集落", values: c.isolated.population, color: cssVar("--series-isolated"), dash: "4 3", meshes: c.isolated.meshes },
+    { label: "メインの塊", values: c.main.population, color: cssVar("--series-main"), meshes: c.main.meshes, focus: "cluster:main" },
+    { label: "離れた居住地", values: c.isolated.population, color: cssVar("--series-isolated"), dash: "4 3", meshes: c.isolated.meshes, focus: "cluster:isolated" },
   ];
   el.innerHTML = `
-    <h2 class="panel-h">メインの塊と離れた集落</h2>
-    <p class="panel-note">2020年＝100 とした指数。人数は下の表</p>
-    ${indexChart(summary, rows, year, "メインの塊と離れた集落の人口の推移（2020年＝100）")}
+    <h2 class="panel-h">メインの塊と離れた居住地</h2>
+    <p class="panel-note">2020年＝100 とした指数。人数は下の表。名前を押すと地図で強調</p>
+    ${indexChart(summary, rows, year, "メインの塊と離れた居住地の人口の推移（2020年＝100）")}
     ${groupTable(rows, year)}
-    <p class="panel-note">メッシュが辺または角で接してつながる範囲で分けた区分（メインの塊 ${rows[0].meshes}メッシュ、離れた集落 ${rows[1].meshes}メッシュ・${c.isolated.clusters.length}か所）</p>`;
+    <p class="panel-note">メッシュが辺または角で接してつながる範囲で分けた区分（メインの塊 ${rows[0].meshes}メッシュ、離れた居住地 ${rows[1].meshes}メッシュ・${c.isolated.clusters.length}か所）</p>`;
 }
 
 // ---------------------------------------------------------------- メッシュ詳細
@@ -134,7 +165,7 @@ export function renderMesh(el, summary, props, year) {
       <span class="panel-sub">${year === 2020 ? "" : "2020年比 "}${formatChange(now, values[2020], year)}</span></p>
     <dl class="panel-dl">
       <dt>地区</dt><dd>${esc(props.area)}（${esc(props.area_src)}）</dd>
-      <dt>つながり</dt><dd>${props.isolated ? `離れた集落（${esc(props.cluster)}）` : "メインの塊"}</dd>
+      <dt>つながり</dt><dd>${props.isolated ? `離れた居住地（${esc(props.cluster)}）` : "メインの塊"}</dd>
       <dt>2070年までの維持率</dt><dd>${props.class === "zero" ? esc(summary.class_labels.zero) : `${formatRate(props.ratio_2070)}（${esc(summary.class_labels[props.class])}）`}</dd>
       ${zeroFrom ? `<dt>推計上0</dt><dd>${zeroFrom}年から</dd>` : ""}
     </dl>

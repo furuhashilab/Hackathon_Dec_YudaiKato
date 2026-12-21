@@ -16,6 +16,8 @@ let colorMode = "rate";
 let shadowVisible = true;
 // 上位18ブロックの強調中か（強調中は上位18の柱を2020年の高さで描く）
 let top18On = false;
+// カード・地区名から強調しているメッシュの条件（式）。null なら強調なし。上位18とは同時に使わない
+let focusFilter = null;
 
 // 人口の区切り（全年共通の固定）。0 は「推計上0」として維持率と同じ灰色
 export const POP_BREAKS = [5, 20, 50, 100];
@@ -253,6 +255,17 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   if (!map.getLayer("mesh-hit")) {
     map.addLayer({ id: "mesh-hit", type: "fill", source: "mesh", paint: { "fill-color": "#000", "fill-opacity": 0 } });
   }
+  // カード・地区名で強調したメッシュの枠（地面の線）
+  if (!map.getLayer("mesh-focus")) {
+    map.addLayer({
+      id: "mesh-focus",
+      type: "line",
+      source: "mesh",
+      filter: focusFilter ?? ["==", ["get", "MESH_ID"], ""],
+      layout: { visibility: focusFilter ? "visible" : "none", "line-join": "round" },
+      paint: { "line-color": cssVar("--focus"), "line-width": 2.5 },
+    });
+  }
   // 上位18の柱の頭（2020年の高さ）に付ける黄色の枠。地面の黄色い線は柱に隠れるため
   if (!map.getLayer("mesh-top18-cap")) {
     map.addLayer({
@@ -291,27 +304,50 @@ export function addDataLayers(map, { mesh, frames, areas, rivers, year, years, s
   }
   // 背景地図の切り替えでソースを作り直すと feature-state が消えるので、表示中の位置を入れ直す
   applyPosition(map);
+  applyHighlight(map);
 }
 
 /**
- * 上位18ブロックの強調。上位18の柱は選択した年に関係なく2020年の高さで描き、頭に黄色の枠を付ける。
- * それ以外の柱は平らにせず、選択した年の高さのまま元の色で薄くする（推計上0の灰色と区別するため、灰色にはしない）
+ * 強調の状態（上位18／カード・地区名の強調／なし）をレイヤに反映する。
+ * 上位18：上位18の柱は選択した年に関係なく2020年の高さで描き、頭に黄色の枠を付ける。
+ * カードの強調：対象の柱は選択した年の高さのまま、地面に枠を付ける。
+ * どちらも、対象以外の柱は平らにせず、選択した年の高さのまま元の色で薄くする（推計上0の灰色と区別するため、灰色にはしない）
  */
-export function setTop18(map, on) {
-  top18On = on;
+function applyHighlight(map) {
+  const target = top18On ? IS_TOP18 : focusFilter;
   for (const id of ["mesh-top18", "mesh-top18-cap"]) {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", top18On ? "visible" : "none");
+  }
+  if (map.getLayer("mesh-focus")) {
+    map.setLayoutProperty("mesh-focus", "visibility", focusFilter && !top18On ? "visible" : "none");
+    if (focusFilter) map.setFilter("mesh-focus", focusFilter);
   }
   if (map.getLayer("mesh-columns")) {
-    map.setFilter("mesh-columns", on ? IS_TOP18 : null);
-    map.setPaintProperty("mesh-columns", "fill-extrusion-height", on ? HEIGHT_2020 : heightExpr());
+    map.setFilter("mesh-columns", target);
+    map.setPaintProperty("mesh-columns", "fill-extrusion-height", top18On ? HEIGHT_2020 : heightExpr());
     map.setPaintProperty("mesh-columns", "fill-extrusion-color", columnColorExpr());
   }
-  if (map.getLayer("mesh-columns-dim")) map.setLayoutProperty("mesh-columns-dim", "visibility", on ? "visible" : "none");
+  if (map.getLayer("mesh-columns-dim")) {
+    map.setLayoutProperty("mesh-columns-dim", "visibility", target ? "visible" : "none");
+    if (target) map.setFilter("mesh-columns-dim", ["!", target]);
+  }
   // 2020年の影と枠は、上位18（すでに2020年の高さ）には描かない
   for (const id of ["mesh-shadow", "mesh-shadow-cap"]) {
-    if (map.getLayer(id)) map.setFilter(id, on ? NOT_TOP18 : null);
+    if (map.getLayer(id)) map.setFilter(id, top18On ? NOT_TOP18 : null);
   }
+}
+
+export function setTop18(map, on) {
+  top18On = on;
+  if (on) focusFilter = null;
+  applyHighlight(map);
+}
+
+/** カード・地区名からの強調。filter はメッシュの条件の式（null で解除）。上位18の強調は解除する */
+export function setFocus(map, filter) {
+  focusFilter = filter;
+  if (filter) top18On = false;
+  applyHighlight(map);
 }
 
 export function setSelected(map, meshId) {
